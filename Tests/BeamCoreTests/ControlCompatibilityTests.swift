@@ -123,7 +123,10 @@ struct ControlCompatibilityTests {
         let create = ControlRequest.Create(
             pane: pane, folder: "/Users/me/Code", environment: ["TERM=xterm-ghostty"],
             size: WindowSize(columns: 51, rows: 30, width: 408, height: 510), initialInput: "claude\n", agent: .claude)
-        for request in [ControlRequest.watch, .create(create), .claim(pane: pane)] {
+        let colors = TerminalColors(
+            foreground: ReplaySequence.Color(red: 220, green: 221, blue: 222),
+            background: ReplaySequence.Color(red: 10, green: 11, blue: 12))
+        for request in [ControlRequest.watch, .create(create), .claim(pane: pane), .colors(colors)] {
             #expect(throws: (any Error).self) { try recode(request, as: FirstRequest.self) }
             #expect(request.feature != nil)
         }
@@ -145,6 +148,21 @@ struct ControlCompatibilityTests {
         #expect(!ControlRequest.claim(pane: pane).isSupported(by: [.watch, .create]))
         #expect(ControlRequest.claim(pane: pane).isSupported(by: [.watch, .create, .claim]))
         #expect(ControlRequest.list.isSupported(by: []))
+    }
+
+    // Beam's theme, for a program that asks its terminal's colours while no
+    // pane is there to answer. Held to the JSON, as the requests above are.
+    @Test func beamsColoursAreReadFromTheirJSON() throws {
+        let json = """
+            {"colors":{"_0":{"foreground":{"red":220,"green":221,"blue":222},\
+            "background":{"red":10,"green":11,"blue":12}}}}
+            """
+        let colors = TerminalColors(
+            foreground: ReplaySequence.Color(red: 220, green: 221, blue: 222),
+            background: ReplaySequence.Color(red: 10, green: 11, blue: 12))
+        #expect(try decode(ControlRequest.self, from: json) == .colors(colors))
+        #expect(ControlRequest.colors(colors).feature == .colors)
+        #expect(!ControlRequest.colors(colors).isSupported(by: [.watch, .create, .claim]))
     }
 
     // A beamd newer than this Beam may name what this Beam has not heard of.

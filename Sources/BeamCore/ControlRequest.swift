@@ -17,6 +17,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         public static let watch = Feature(rawValue: "watch")
         public static let create = Feature(rawValue: "create")
         public static let claim = Feature(rawValue: "claim")
+        public static let colors = Feature(rawValue: "colors")
         /// Not a request: the `view` connection kind, which a beamd from
         /// before it closes a connection for opening with.
         public static let view = Feature(rawValue: "view")
@@ -66,6 +67,10 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// for a key pressed in a pane that does not own its size, never for
     /// anything the terminal wrote by itself.
     case claim(pane: Pane.ID)
+    /// The colours of Beam's theme, sent as it connects and when they
+    /// change. A session's own terminal answers a program with them while
+    /// the size is its pane's and no pane is there to answer.
+    case colors(TerminalColors)
 
     /// What a beamd must name before it is sent this request. Nil for the
     /// first three, which every beamd takes.
@@ -75,6 +80,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         case .watch: .watch
         case .create: .create
         case .claim: .claim
+        case .colors: .colors
         }
     }
 

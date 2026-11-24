@@ -13,8 +13,12 @@ struct ControlMessageTests {
             pane: pane, folder: "/Users/me/Code", environment: ["TERM=xterm-ghostty", "LANG=en_NZ.UTF-8"], size: size,
             initialInput: "claude\n", agent: .claude)
         let shell = ControlRequest.Create(pane: pane, folder: "/Users/me", environment: [], size: size)
+        let colors = TerminalColors(
+            foreground: ReplaySequence.Color(red: 220, green: 221, blue: 222),
+            background: ReplaySequence.Color(red: 10, green: 11, blue: 12))
         let requests = [
             ControlRequest.list, .end(pane: pane), .endAll, .watch, .create(create), .create(shell), .claim(pane: pane),
+            .colors(colors),
         ]
         for request in requests {
             let frame = try DaemonFrame(.control, encoding: request)
