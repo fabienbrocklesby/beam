@@ -100,9 +100,14 @@ are the program's, not the shell's, and the formatter writes the screen in
 front expecting margins that are still unset.
 
 **Queries.** While attached, Ghostty answers terminal queries (device
-attributes, cursor position, colours) through the pump, and beamd drops its
-own terminal's answers. While detached, beamd's terminal answers them, so an
-agent that queries the terminal never hangs.
+attributes, cursor position, size, colours) through the pump, and beamd drops
+its own terminal's answers. While detached, beamd's terminal answers them, so
+an agent that queries the terminal never hangs: device attributes, the cursor
+position, and the size in cells and in pixels, which is the size the pane
+last had. A program that asked for size reports (mode 2048) gets them from
+whichever of the two is answering. beamd's terminal has no colours of its
+own, so the colour queries (OSC 10 and 11) go unanswered while detached, and
+the program falls back to its default.
 
 **Detach.** Quitting Beam or a crash frees the surfaces, Ghostty hangs up
 beam-attach, and beamd sees the attach connection close. The session keeps

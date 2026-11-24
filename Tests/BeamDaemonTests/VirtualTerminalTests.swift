@@ -219,4 +219,76 @@ struct VirtualTerminalTests {
         #expect(pane.cursor.column == session.cursor.column)
         #expect(pane.cursor.row == session.cursor.row)
     }
+
+    /// What `terminal` writes back to the program that sent `query`.
+    private func answer(to query: String, from terminal: VirtualTerminal) -> String {
+        var answer: [UInt8] = []
+        terminal.onAnswer = { answer += $0 }
+        feed(terminal, query)
+        return String(decoding: answer, as: UTF8.self)
+    }
+
+    // With no pane attached the session's own terminal is the only one that
+    // can answer, and an agent asks how big its terminal is on every resize:
+    // in cells, in pixels, and the size of one cell.
+    @Test(arguments: [
+        ("\u{1b}[18t", "\u{1b}[8;24;80t"),
+        ("\u{1b}[14t", "\u{1b}[4;480;800t"),
+        ("\u{1b}[16t", "\u{1b}[6;20;10t"),
+    ])
+    func aSessionWithNoPaneSaysHowBigItIs(query: String, expected: String) throws {
+        #expect(try answer(to: query, from: VirtualTerminal(size: size)) == expected)
+    }
+
+    @Test func theSizeItGivesFollowsAResize() throws {
+        let session = try VirtualTerminal(size: size)
+        session.resize(WindowSize(columns: 51, rows: 30, width: 408, height: 510))
+        #expect(answer(to: "\u{1b}[18t", from: session) == "\u{1b}[8;30;51t")
+        #expect(answer(to: "\u{1b}[16t", from: session) == "\u{1b}[6;17;8t")
+    }
+
+    // A program that asks to be told of every resize (mode 2048) is told the
+    // size at once, and again when it changes.
+    @Test func aProgramThatAsksIsToldOfEachResize() throws {
+        let session = try VirtualTerminal(size: size)
+        #expect(answer(to: "\u{1b}[?2048h", from: session) == "\u{1b}[48;24;80;480;800t")
+        var report: [UInt8] = []
+        session.onAnswer = { report += $0 }
+        session.resize(WindowSize(columns: 51, rows: 30, width: 408, height: 510))
+        #expect(String(decoding: report, as: UTF8.self) == "\u{1b}[48;30;51;510;408t")
+    }
+
+    private let foreground = ReplaySequence.Color(red: 0xd0, green: 0xd1, blue: 0xd2)
+    private let background = ReplaySequence.Color(red: 0x1a, green: 0x1b, blue: 0x26)
+
+    // An agent picks light or dark from the background colour (OSC 11), and
+    // some ask for the text colour too (OSC 10). The session's terminal has
+    // no colours of its own, so it is given those of whoever looks at it.
+    @Test func aSessionGivenColoursAnswersWithThem() throws {
+        let session = try VirtualTerminal(size: size)
+        session.setColors(foreground: foreground, background: background)
+        #expect(answer(to: "\u{1b}]10;?\u{1b}\\", from: session) == "\u{1b}]10;rgb:d0d0/d1d1/d2d2\u{1b}\\")
+        #expect(answer(to: "\u{1b}]11;?\u{1b}\\", from: session) == "\u{1b}]11;rgb:1a1a/1b1b/2626\u{1b}\\")
+    }
+
+    // A program's full reset must not leave the next one without an answer.
+    @Test func theColoursOutliveAFullReset() throws {
+        let session = try VirtualTerminal(size: size)
+        session.setColors(foreground: foreground, background: background)
+        #expect(answer(to: "\u{1b}c\u{1b}]11;?\u{1b}\\", from: session) == "\u{1b}]11;rgb:1a1a/1b1b/2626\u{1b}\\")
+    }
+
+    // Better no answer than a wrong one: a program that hears nothing falls
+    // back to its own default, as it does in any terminal without OSC 11.
+    @Test func aSessionGivenNoColoursLeavesTheQuestionUnanswered() throws {
+        #expect(try answer(to: "\u{1b}]11;?\u{1b}\\", from: VirtualTerminal(size: size)).isEmpty)
+    }
+
+    // They are for answering with, not for showing: a pane keeps its theme.
+    @Test func theColoursAreNoPartOfTheReplay() throws {
+        let plain = try session(after: shellHistory)
+        let coloured = try session(after: shellHistory)
+        coloured.setColors(foreground: foreground, background: background)
+        #expect(coloured.replay() == plain.replay())
+    }
 }

@@ -19,8 +19,11 @@ final class VirtualTerminal {
     private static let continuationBytes = 1 << 20
 
     private let terminal: GhosttyTerminal
+    /// What the terminal tells a program that asks how big it is.
+    private var size: WindowSize
     /// The terminal's answers to queries (device attributes, cursor
-    /// position, colours), meant for the program that asked.
+    /// position, size, colours) and the size reports a program asked for
+    /// (mode 2048), meant for the program on the pty.
     var onAnswer: (([UInt8]) -> Void)?
 
     init(size: WindowSize) throws {
@@ -29,6 +32,7 @@ final class VirtualTerminal {
             let terminal
         else { throw Failure.create }
         self.terminal = terminal
+        self.size = size
         var scrollback = Self.scrollbackBytes
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback)
         var continuation = Self.continuationBytes
@@ -41,7 +45,8 @@ final class VirtualTerminal {
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &clustering)
         let answer: GhosttyTerminalWritePtyFn = { _, owner, bytes, count in
             guard let owner, let bytes else { return }
-            // libghostty-vt calls this from inside `write`, on the main queue.
+            // libghostty-vt calls this from inside `write` and `resize`, on
+            // the main queue.
             MainActor.assumeIsolated {
                 let terminal = Unmanaged<VirtualTerminal>.fromOpaque(owner).takeUnretainedValue()
                 terminal.onAnswer?(Array(UnsafeBufferPointer(start: bytes, count: count)))
@@ -50,6 +55,22 @@ final class VirtualTerminal {
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque())
         _ = ghostty_terminal_set(
             terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(answer, to: UnsafeRawPointer.self))
+        // Without this the size queries (CSI 14, 16 and 18 t) go unanswered,
+        // and an agent asks for the cell size on every resize.
+        let report: GhosttyTerminalSizeFn = { _, owner, report in
+            guard let owner, let report else { return false }
+            // From inside `write`, as above.
+            return MainActor.assumeIsolated {
+                let size = Unmanaged<VirtualTerminal>.fromOpaque(owner).takeUnretainedValue().size
+                let columns = max(size.columns, 1)
+                let rows = max(size.rows, 1)
+                report.pointee = GhosttySizeReportSize(
+                    rows: rows, columns: columns, cell_width: UInt32(size.width / columns),
+                    cell_height: UInt32(size.height / rows))
+                return true
+            }
+        }
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SIZE, unsafeBitCast(report, to: UnsafeRawPointer.self))
     }
 
     isolated deinit {
@@ -62,10 +83,21 @@ final class VirtualTerminal {
     }
 
     func resize(_ size: WindowSize) {
+        self.size = size
         let columns = max(size.columns, 1)
         let rows = max(size.rows, 1)
         _ = ghostty_terminal_resize(
             terminal, columns, rows, UInt32(size.width / columns), UInt32(size.height / rows))
+    }
+
+    /// The text and background colours of whoever the session is shown to,
+    /// which a program asks for with OSC 10 and 11. The terminal has none of
+    /// its own, and until it is given some those questions go unanswered.
+    func setColors(foreground: ReplaySequence.Color, background: ReplaySequence.Color) {
+        var color = GhosttyColorRgb(r: foreground.red, g: foreground.green, b: foreground.blue)
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &color)
+        color = GhosttyColorRgb(r: background.red, g: background.green, b: background.blue)
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &color)
     }
 
     /// Everything a fresh terminal needs to show what this one shows, and to
