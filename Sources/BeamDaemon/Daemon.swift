@@ -55,7 +55,9 @@ final class Daemon {
         case .report:
             record(frame)
             connection.close()
-        case .input, .resize:
+        case .input, .resize, .view, .claim, .output, .resized, .ended:
+            // A view is named in no answer yet, so nothing that keeps to
+            // the protocol opens one.
             Logger.daemon.error(
                 "closing a connection that opened with \(String(describing: frame.kind), privacy: .public)")
             connection.close()

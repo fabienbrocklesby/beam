@@ -103,7 +103,7 @@ final class Session {
         case .resize:
             guard let size = try? WindowSize(bytes: frame.payload) else { return connection.close() }
             resize(size)
-        case .attach, .control, .report:
+        case .attach, .control, .report, .view, .claim, .output, .resized, .ended:
             connection.close()
         }
     }

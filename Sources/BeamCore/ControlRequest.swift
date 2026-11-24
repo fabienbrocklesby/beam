@@ -17,6 +17,9 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         public static let watch = Feature(rawValue: "watch")
         public static let create = Feature(rawValue: "create")
         public static let claim = Feature(rawValue: "claim")
+        /// Not a request: the `view` connection kind, which a beamd from
+        /// before it closes a connection for opening with.
+        public static let view = Feature(rawValue: "view")
     }
 
     /// What a session made with nobody attached starts with: what

@@ -1,7 +1,7 @@
 /// The escape sequences beamd wraps around libghostty-vt's formatted screen
 /// when a pane attaches, for the state the formatter does not write itself.
 public enum ReplaySequence {
-    public struct Color: Equatable, Sendable {
+    public struct Color: Codable, Equatable, Sendable {
         public var red: UInt8
         public var green: UInt8
         public var blue: UInt8

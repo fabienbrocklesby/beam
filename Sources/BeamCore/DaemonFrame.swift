@@ -8,9 +8,9 @@ public struct DaemonFrame: Equatable, Sendable {
         /// Opens a connection from beam-attach. The payload is an
         /// `AttachRequest`.
         case attach = 1
-        /// Bytes typed into an attached pane.
+        /// Bytes typed into an attached pane, or by a viewer.
         case input = 2
-        /// An attached pane's new `WindowSize`.
+        /// An attached pane's new `WindowSize`, or a viewer's own.
         case resize = 3
         /// Opens Beam's connection, and carries every message on it after:
         /// a `ControlRequest` from Beam or a `ControlEvent` from beamd, as
@@ -19,6 +19,19 @@ public struct DaemonFrame: Equatable, Sendable {
         /// One `AgentReport` from `beam hook`, as JSON. The connection
         /// closes after it.
         case report = 5
+        /// Opens a viewer's connection. The payload is a `ViewRequest`, as
+        /// JSON. After it the viewer sends `input`, `resize` and `claim`,
+        /// and beamd the three kinds of a `ViewEvent`.
+        case view = 6
+        /// A viewer takes the session's size: the pty becomes the viewer's
+        /// own. No payload.
+        case claim = 7
+        /// What a session printed, to a viewer.
+        case output = 8
+        /// A session's size, and whether it is the viewer's to decide.
+        case resized = 9
+        /// A viewer's session has ended, or never ran.
+        case ended = 10
     }
 
     public static let headerSize = 5
