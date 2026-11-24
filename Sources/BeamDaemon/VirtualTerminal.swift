@@ -101,9 +101,11 @@ final class VirtualTerminal {
     }
 
     /// Everything a fresh terminal needs to show what this one shows, and to
-    /// carry on from where its input stopped (see `docs/sessions.md`).
-    func replay() -> [UInt8] {
-        ReplaySequence.reset + screenBehind() + Self.format(terminal, .terminal)
+    /// carry on from where its input stopped (see `docs/sessions.md`), with
+    /// at most `scrollback` rows from above the screen: all of them when nil.
+    func replay(scrollback: Int? = nil) -> [UInt8] {
+        ReplaySequence.reset + screenBehind(scrollback: scrollback)
+            + Self.format(terminal, .terminal, scrollback: scrollback)
             + ReplaySequence.palette(palette(.current), defaults: palette(.defaults))
             + ReplaySequence.title(title) + ReplaySequence.inputStart(atPrompt: isCursorAtPrompt) + continuation()
     }
@@ -118,7 +120,7 @@ final class VirtualTerminal {
     /// program's: its rows are the shell's, laid out under the defaults, and
     /// the pass for the screen in front must start from a terminal whose
     /// margins are still unset.
-    private func screenBehind() -> [UInt8] {
+    private func screenBehind(scrollback: Int?) -> [UInt8] {
         guard isOnAlternateScreen else { return [] }
         guard let copy = copy() else {
             Logger.daemon.error("a session's terminal could not be copied: its primary screen is not replayed")
@@ -131,7 +133,7 @@ final class VirtualTerminal {
         // leaves with 1049 finds it. One that leaves with 47 or 1047 takes
         // the alternate screen's cursor with it instead.
         ghostty_terminal_vt_write(copy, ReplaySequence.primaryScreen, ReplaySequence.primaryScreen.count)
-        return Self.format(copy, .screen) + ReplaySequence.alternateScreen
+        return Self.format(copy, .screen, scrollback: scrollback) + ReplaySequence.alternateScreen
     }
 
     /// A second terminal in this one's state, through a snapshot. The caller
@@ -170,7 +172,12 @@ final class VirtualTerminal {
         case text
     }
 
-    private static func format(_ terminal: GhosttyTerminal, _ formatting: Formatting) -> [UInt8] {
+    /// With `scrollback`, the active screen and at most that many of the rows
+    /// above it, which matters only on the primary screen: the alternate one
+    /// keeps none.
+    private static func format(
+        _ terminal: GhosttyTerminal, _ formatting: Formatting, scrollback: Int? = nil
+    ) -> [UInt8] {
         var options = GhosttyFormatterTerminalOptions()
         options.size = MemoryLayout<GhosttyFormatterTerminalOptions>.size
         options.emit = formatting == .text ? GHOSTTY_FORMATTER_FORMAT_PLAIN : GHOSTTY_FORMATTER_FORMAT_VT
@@ -193,6 +200,16 @@ final class VirtualTerminal {
         options.extra.screen.protection = formatting != .text
         options.extra.screen.kitty_keyboard = formatting != .text
         options.extra.screen.charsets = formatting != .text
+        guard var selection = scrollback.flatMap({ end(of: terminal, keeping: $0) }) else {
+            return write(terminal, options)
+        }
+        return withUnsafePointer(to: &selection) { selection in
+            options.selection = selection
+            return write(terminal, options)
+        }
+    }
+
+    private static func write(_ terminal: GhosttyTerminal, _ options: GhosttyFormatterTerminalOptions) -> [UInt8] {
         var formatter: GhosttyFormatter?
         guard ghostty_formatter_terminal_new(nil, &formatter, terminal, options) == GHOSTTY_SUCCESS else { return [] }
         defer { ghostty_formatter_free(formatter) }
@@ -203,6 +220,39 @@ final class VirtualTerminal {
         }
         defer { ghostty_free(nil, bytes, count) }
         return Array(UnsafeBufferPointer(start: bytes, count: count))
+    }
+
+    /// The active screen and the last `scrollback` rows above it. Nil when
+    /// that is everything the terminal holds.
+    private static func end(of terminal: GhosttyTerminal, keeping scrollback: Int) -> GhosttySelection? {
+        var history = 0
+        var columns: UInt16 = 0
+        var rows: UInt16 = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &history)
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLS, &columns)
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ROWS, &rows)
+        let kept = max(scrollback, 0)
+        guard kept < history, columns > 0, rows > 0,
+            let start = cell(of: terminal, column: 0, row: history - kept),
+            let end = cell(of: terminal, column: columns - 1, row: history + Int(rows) - 1)
+        else { return nil }
+        var selection = GhosttySelection()
+        selection.size = MemoryLayout<GhosttySelection>.size
+        selection.start = start
+        selection.end = end
+        return selection
+    }
+
+    /// A cell by its column and its row counted from the top of the
+    /// scrollback, good until the terminal is next written to.
+    private static func cell(of terminal: GhosttyTerminal, column: UInt16, row: Int) -> GhosttyGridRef? {
+        var point = GhosttyPoint()
+        point.tag = GHOSTTY_POINT_TAG_SCREEN
+        point.value.coordinate = GhosttyPointCoordinate(x: column, y: UInt32(row))
+        var cell = GhosttyGridRef()
+        cell.size = MemoryLayout<GhosttyGridRef>.size
+        guard ghostty_terminal_grid_ref(terminal, point, &cell) == GHOSTTY_SUCCESS else { return nil }
+        return cell
     }
 
     /// Whether text that passes the last column carries on in the next row

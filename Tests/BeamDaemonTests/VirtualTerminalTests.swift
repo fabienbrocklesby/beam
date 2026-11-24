@@ -220,6 +220,74 @@ struct VirtualTerminalTests {
         #expect(pane.cursor.row == session.cursor.row)
     }
 
+    /// A viewer fed `session`'s replay with at most `scrollback` rows above
+    /// the screen.
+    private func viewer(of session: VirtualTerminal, scrollback: Int) throws -> VirtualTerminal {
+        let viewer = try VirtualTerminal(size: size)
+        feed(viewer, session.replay(scrollback: scrollback))
+        return viewer
+    }
+
+    /// The viewer shows the end of what the session holds, and its cursor.
+    private func expectSameScreenWithLessAboveIt(_ viewer: VirtualTerminal, _ session: VirtualTerminal) {
+        #expect(viewer.isOnAlternateScreen == session.isOnAlternateScreen)
+        #expect(session.text.hasSuffix(viewer.text))
+        #expect(viewer.cursor.column == session.cursor.column)
+        #expect(viewer.cursor.row == session.cursor.row)
+    }
+
+    // A session keeps megabytes of scrollback, and a phone on a mobile
+    // connection attaches again every time it wakes: it asks for the screen
+    // and the little above it that it will show.
+    @Test func aBoundedReplayCarriesTheScreenAndThatMuchScrollback() throws {
+        let session = try session(after: shellHistory)
+        #expect(session.scrollbackRows > 10)
+        let viewer = try viewer(of: session, scrollback: 10)
+        #expect(viewer.scrollbackRows == 10)
+        expectSameScreenWithLessAboveIt(viewer, session)
+        #expect(session.replay(scrollback: 10).count < session.replay().count)
+    }
+
+    @Test func aBoundOfNoRowsCarriesTheScreenAlone() throws {
+        let session = try session(after: shellHistory)
+        let viewer = try viewer(of: session, scrollback: 0)
+        #expect(viewer.scrollbackRows == 0)
+        #expect(!viewer.text.isEmpty)
+        expectSameScreenWithLessAboveIt(viewer, session)
+    }
+
+    @Test func aBoundPastTheScrollbackCarriesAllOfIt() throws {
+        let session = try session(after: shellHistory)
+        #expect(session.replay(scrollback: session.scrollbackRows) == session.replay())
+        #expect(session.replay(scrollback: 1_000_000) == session.replay())
+        #expect(session.replay(scrollback: nil) == session.replay())
+    }
+
+    // The scrollback is the shell's, on the screen behind the program.
+    @Test func theBoundCutsTheScrollbackBehindAFullScreenProgram() throws {
+        let session = try session(after: shellHistory + "\u{1b}[?1049h" + fullScreen)
+        let viewer = try viewer(of: session, scrollback: 5)
+        #expect(viewer.text == session.text)
+        expectSameScreenWithLessAboveIt(viewer, session)
+
+        feed(session, "\u{1b}[?1049l")
+        feed(viewer, "\u{1b}[?1049l")
+        #expect(viewer.scrollbackRows == 5)
+        expectSameScreenWithLessAboveIt(viewer, session)
+    }
+
+    // The bound counts rows, and may fall inside a line that wrapped over
+    // several: what is left of it is still one line.
+    @Test func aLineTheBoundCutsThroughKeepsItsEnd() throws {
+        let session = try session(after: String(repeating: "abcdefghij", count: 399))
+        #expect(session.scrollbackRows == 26)
+        let viewer = try viewer(of: session, scrollback: 3)
+        #expect(viewer.scrollbackRows == 3)
+        #expect(viewer.text.count == 26 * 80 + 70)
+        #expect(!viewer.text.contains("\n"))
+        expectSameScreenWithLessAboveIt(viewer, session)
+    }
+
     /// What `terminal` writes back to the program that sent `query`.
     private func answer(to query: String, from terminal: VirtualTerminal) -> String {
         var answer: [UInt8] = []
