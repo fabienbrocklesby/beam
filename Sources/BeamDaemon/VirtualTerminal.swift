@@ -131,7 +131,8 @@ final class VirtualTerminal {
         /// what belongs to the terminal as a whole: the modes that differ
         /// from the defaults, margins, tabstops, keyboard state, directory.
         case terminal
-        /// The screen and scrollback with their styles and the cursor only.
+        /// The screen and scrollback with their styles and the cursor only,
+        /// for a terminal still at its defaults.
         case screen
         /// Text alone, with wrapped lines joined.
         case text
@@ -141,7 +142,12 @@ final class VirtualTerminal {
         var options = GhosttyFormatterTerminalOptions()
         options.size = MemoryLayout<GhosttyFormatterTerminalOptions>.size
         options.emit = formatting == .text ? GHOSTTY_FORMATTER_FORMAT_PLAIN : GHOSTTY_FORMATTER_FORMAT_VT
-        options.unwrap = formatting == .text
+        // A line that wrapped is written whole, so it wraps again in the
+        // terminal that reads it and is still one line there: it reflows on
+        // a resize as the session's does. The terminal's own modes go out
+        // ahead of its rows, and with wrapping off a whole line would pile
+        // up in the last column, so then each row goes out by itself.
+        options.unwrap = formatting != .terminal || wraps(terminal)
         options.extra.size = MemoryLayout<GhosttyFormatterTerminalExtra>.size
         options.extra.modes = formatting == .terminal
         options.extra.scrolling_region = formatting == .terminal
@@ -165,6 +171,14 @@ final class VirtualTerminal {
         }
         defer { ghostty_free(nil, bytes, count) }
         return Array(UnsafeBufferPointer(start: bytes, count: count))
+    }
+
+    /// Whether text that passes the last column carries on in the next row
+    /// (mode 7, on unless a program turns it off).
+    private static func wraps(_ terminal: GhosttyTerminal) -> Bool {
+        var wraparound = GhosttyTerminalModeConfig(mode: ghostty_mode_new(7, false), value: true)
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &wraparound)
+        return wraparound.value
     }
 
     /// The unfinished escape sequence the last read ended inside of, if any.

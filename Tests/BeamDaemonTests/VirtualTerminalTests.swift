@@ -176,4 +176,47 @@ struct VirtualTerminalTests {
         #expect(session.text.contains("line 0\n"))
         expectSameScreen(pane, session)
     }
+
+    /// Longer than three rows of the pane.
+    private let wrapped = String(repeating: "a long line, ", count: 20) + "wrapped"
+
+    // A screen's rows can each be written with a new line after it, which is
+    // how the screen looks but not what it holds: a line that wrapped comes
+    // back as separate lines, and stays broken where it was when the pane, or
+    // a viewer told of a resize, changes width.
+    @Test func aLineThatWrappedReflowsAsOneAfterTheReplay() throws {
+        let session = try session(after: shellHistory + wrapped + "\r\n")
+        let pane = try pane(attachedTo: session)
+        #expect(session.text.contains(wrapped))
+        expectSameScreen(pane, session)
+
+        let wider = WindowSize(columns: 120, rows: 24, width: 1200, height: 480)
+        session.resize(wider)
+        pane.resize(wider)
+        expectSameScreen(pane, session)
+    }
+
+    // The shell's rows are written under the defaults, so a program in front
+    // that turned wrapping off does not stop a line behind it wrapping again.
+    @Test func aLineThatWrappedBehindAProgramIsStillOne() throws {
+        let session = try session(after: shellHistory + wrapped + "\r\n\u{1b}[?1049h" + fullScreen + "\u{1b}[?7l")
+        let pane = try pane(attachedTo: session)
+        expectSameScreen(pane, session)
+
+        feed(session, "\u{1b}[?1049l")
+        feed(pane, "\u{1b}[?1049l")
+        #expect(session.text.contains(wrapped))
+        expectSameScreen(pane, session)
+    }
+
+    // The screen in front is written under its own modes. With wrapping off a
+    // line written whole would pile up in the last column, so its rows go
+    // out one by one: no longer one line, but all there.
+    @Test func rowsThatWrappedSurviveWrappingTurnedOff() throws {
+        let session = try session(after: wrapped + "\r\n\u{1b}[?7l")
+        let pane = try pane(attachedTo: session)
+        #expect(pane.text.filter { !$0.isNewline } == session.text.filter { !$0.isNewline })
+        #expect(pane.cursor.column == session.cursor.column)
+        #expect(pane.cursor.row == session.cursor.row)
+    }
 }

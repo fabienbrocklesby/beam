@@ -82,6 +82,12 @@ stream. Replayed modes
 make Ghostty report its colour scheme and focus straight away; those reports
 reach the agent, as they would in a fresh terminal.
 
+A line that wrapped is written whole, so the pane wraps it again and it is
+still one line there, reflowing on a resize as it does in beamd's terminal.
+The one exception is a screen whose program has turned wrapping off (mode 7):
+its modes go out ahead of its rows, where a whole line would pile up in the
+last column, so each row goes out by itself.
+
 The formatter writes only the screen in front. While a full screen program
 (vim, less, Claude Code) has the alternate screen, the replay carries both:
 after the reset come the primary screen's rows, scrollback and cursor, then
