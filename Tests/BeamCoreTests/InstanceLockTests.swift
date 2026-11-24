@@ -36,13 +36,30 @@ final class InstanceLockTests {
         withExtendedLifetime(lock) {}
     }
 
-    @Test func theFolderIsFreeOnceItsHolderIsGone() {
+    /// Waits out a stray copy of the lock's descriptor. Tests run side by
+    /// side in one process, and a program any of them starts holds a copy of
+    /// every descriptor here until its exec closes them: for that instant a
+    /// claim its holder has let go still stands. `flock` waits for the copy
+    /// to close. Unlocking, not closing, then gives the lock up at once,
+    /// since this descriptor can be copied the same way.
+    private func waitUntilNoCopyHoldsTheLock() {
+        let descriptor = open(InstanceLock.path(in: folder), O_RDWR | O_CLOEXEC)
+        guard descriptor >= 0 else { return }
+        while flock(descriptor, LOCK_EX) != 0, errno == EINTR {}
+        flock(descriptor, LOCK_UN)
+        close(descriptor)
+    }
+
+    // The limit turns a claim that is never let go into a failure: the wait
+    // would otherwise never return.
+    @Test(.timeLimit(.minutes(1))) func theFolderIsFreeOnceItsHolderIsGone() {
         do {
             guard case .made = InstanceLock.claim(in: folder, process: 4242) else {
                 Issue.record("the folder was free to claim")
                 return
             }
         }
+        waitUntilNoCopyHoldsTheLock()
         guard case .made(let next) = InstanceLock.claim(in: folder, process: 5151) else {
             Issue.record("the first holder had gone")
             return
@@ -83,8 +100,11 @@ final class InstanceLockTests {
             kill(child, SIGKILL)
             waitpid(child, nil, 0)
         }
+        waitUntilNoCopyHoldsTheLock()
+        // Had the program kept the claim, the wait above ended only when it did.
+        #expect(waitpid(child, nil, WNOHANG) == 0, "the program the holder started kept its claim")
         guard case .made = InstanceLock.claim(in: folder, process: 5151) else {
-            Issue.record("the program the holder started kept its claim")
+            Issue.record("the folder was free once its holder had gone")
             return
         }
     }
