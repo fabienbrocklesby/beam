@@ -55,12 +55,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handle(_ event: ControlEvent) {
         switch event {
-        case .sessions(let sessions):
+        case .sessions(let sessions, _):
             guard let restoring else { return }
             self.restoring = nil
             openWindow(restoring.store, sessions: sessions, stateLoaded: restoring.loaded)
         case .report(let report):
             windowController?.handle(report)
+        case .started, .changed, .ended:
+            // Sent only to a connection that asked to watch, and this one
+            // has not.
+            break
         }
     }
 

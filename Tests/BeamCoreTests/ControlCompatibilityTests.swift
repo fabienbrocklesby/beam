@@ -1,0 +1,164 @@
+import BeamCore
+import Foundation
+import Testing
+
+/// beamd outlives the Beam that started it, so after an update a new Beam
+/// talks to the old beamd, and an older Beam can meet a newer one. Neither
+/// forgives: each hangs up on a message it cannot decode. These hold today's
+/// messages to the JSON Beam 0.2.3 wrote and read.
+struct ControlCompatibilityTests {
+    private let id = "6F1C2E0A-9B7D-4C3E-8A51-0D2B4E6F8A10"
+
+    /// The requests as Beam 0.2.3 declared them, frozen here: what an older
+    /// beamd makes of today's JSON.
+    private enum FirstRequest: Codable, Equatable {
+        case list
+        case end(pane: Pane.ID)
+        case endAll
+    }
+
+    /// The events as Beam 0.2.3 declared them: what an older Beam makes of
+    /// today's JSON.
+    private enum FirstEvent: Codable, Equatable {
+        struct Session: Codable, Equatable {
+            var pane: Pane.ID
+            var reports: [AgentReport]
+        }
+
+        case sessions([Session])
+        case report(AgentReport)
+    }
+
+    private func decode<Message: Decodable>(_ type: Message.Type, from json: String) throws -> Message {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    private func recode<Message: Decodable>(_ message: some Encodable, as type: Message.Type) throws -> Message {
+        try JSONDecoder().decode(type, from: try JSONEncoder().encode(message))
+    }
+
+    private func pane() throws -> Pane.ID {
+        Pane.ID(uuid: try #require(UUID(uuidString: id)))
+    }
+
+    private func session() throws -> ControlEvent.Session {
+        let pane = try pane()
+        return ControlEvent.Session(
+            pane: pane, reports: [AgentReport(pane: pane, agent: .claude, event: .working)], folder: "/Users/me/Code",
+            title: "claude", agent: .claude, size: WindowSize(columns: 51, rows: 30, width: 408, height: 510),
+            sizeOwner: .viewer, madeRemotely: true)
+    }
+
+    // MARK: What 0.2.3 wrote, read today
+
+    @Test func theRequestsAnOlderBeamSendsStillDecode() throws {
+        #expect(try decode(ControlRequest.self, from: #"{"list":{}}"#) == .list)
+        #expect(try decode(ControlRequest.self, from: #"{"end":{"pane":"\#(id)"}}"#) == .end(pane: pane()))
+        #expect(try decode(ControlRequest.self, from: #"{"endAll":{}}"#) == .endAll)
+    }
+
+    @Test func theSessionsAnOlderBeamdAnswersWithStillDecode() throws {
+        let json = """
+            {"sessions":{"_0":[{"pane":"\(id)","reports":[\
+            {"agent":"claude","event":{"started":{"session":"abc"}},"pane":"\(id)"},\
+            {"agent":"claude","event":{"waiting":{"message":"Needs your permission"}},"pane":"\(id)"}]}]}}
+            """
+        let pane = try pane()
+        let reports = [
+            AgentReport(pane: pane, agent: .claude, event: .started(session: "abc")),
+            AgentReport(pane: pane, agent: .claude, event: .waiting(message: "Needs your permission")),
+        ]
+        // Nothing an older beamd does not say is made up, and it names no
+        // requests beyond the first three.
+        #expect(
+            try decode(ControlEvent.self, from: json)
+                == .sessions([ControlEvent.Session(pane: pane, reports: reports)], supports: nil))
+        #expect(try decode(ControlEvent.self, from: #"{"sessions":{"_0":[]}}"#) == .sessions([], supports: nil))
+    }
+
+    @Test func theReportAnOlderBeamdPassesOnStillDecodes() throws {
+        let json = """
+            {"report":{"_0":{"agent":"claude","event":{"waiting":{"message":"Needs your permission"}},"pane":"\(id)"}}}
+            """
+        let report = AgentReport(pane: try pane(), agent: .claude, event: .waiting(message: "Needs your permission"))
+        #expect(try decode(ControlEvent.self, from: json) == .report(report))
+    }
+
+    // MARK: What is written today, read by 0.2.3
+
+    @Test func anOlderBeamdReadsTheFirstThreeRequests() throws {
+        #expect(try recode(ControlRequest.list, as: FirstRequest.self) == .list)
+        #expect(try recode(ControlRequest.end(pane: pane()), as: FirstRequest.self) == .end(pane: pane()))
+        #expect(try recode(ControlRequest.endAll, as: FirstRequest.self) == .endAll)
+    }
+
+    // An older Beam skips what it does not know in a session and in the
+    // answer around it, so beamd can say more to every Beam.
+    @Test func anOlderBeamReadsTodaysSessions() throws {
+        let session = try session()
+        let answer = ControlEvent.sessions([session], supports: [.watch, .create, .claim])
+        let read = FirstEvent.sessions([FirstEvent.Session(pane: session.pane, reports: session.reports)])
+        #expect(try recode(answer, as: FirstEvent.self) == read)
+    }
+
+    @Test func anOlderBeamReadsTodaysReport() throws {
+        let report = AgentReport(pane: try pane(), agent: .codex, event: .done(message: nil))
+        #expect(try recode(ControlEvent.report(report), as: FirstEvent.self) == .report(report))
+    }
+
+    // A session with nothing new to say is written as it always was.
+    @Test func aSessionWithOnlyItsReportsHasNoOtherKeys() throws {
+        let data = try JSONEncoder().encode(ControlEvent.Session(pane: try pane(), reports: []))
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["pane", "reports"])
+    }
+
+    // MARK: What must be asked for
+
+    // An older beamd hangs up on a request it cannot decode, which is every
+    // one added since. So each names a feature, and goes only to a beamd
+    // whose answer named it.
+    @Test func anOlderBeamdCannotReadTheRequestsAddedSince() throws {
+        let pane = try pane()
+        let create = ControlRequest.Create(
+            pane: pane, folder: "/Users/me/Code", environment: ["TERM=xterm-ghostty"],
+            size: WindowSize(columns: 51, rows: 30, width: 408, height: 510), initialInput: "claude\n", agent: .claude)
+        for request in [ControlRequest.watch, .create(create), .claim(pane: pane)] {
+            #expect(throws: (any Error).self) { try recode(request, as: FirstRequest.self) }
+            #expect(request.feature != nil)
+        }
+        for request in [ControlRequest.list, .end(pane: pane), .endAll] {
+            #expect(request.feature == nil)
+        }
+    }
+
+    @Test func aRequestGoesOnlyToABeamdThatNamedIt() throws {
+        let pane = try pane()
+        // An older beamd names nothing.
+        #expect(ControlRequest.list.isSupported(by: nil))
+        #expect(ControlRequest.end(pane: pane).isSupported(by: nil))
+        #expect(ControlRequest.endAll.isSupported(by: nil))
+        #expect(!ControlRequest.watch.isSupported(by: nil))
+        #expect(!ControlRequest.claim(pane: pane).isSupported(by: nil))
+
+        #expect(ControlRequest.watch.isSupported(by: [.watch]))
+        #expect(!ControlRequest.claim(pane: pane).isSupported(by: [.watch, .create]))
+        #expect(ControlRequest.claim(pane: pane).isSupported(by: [.watch, .create, .claim]))
+        #expect(ControlRequest.list.isSupported(by: []))
+    }
+
+    // A beamd newer than this Beam may name what this Beam has not heard of.
+    @Test func aFeatureThisBeamDoesNotKnowStillDecodes() throws {
+        let event = try decode(ControlEvent.self, from: #"{"sessions":{"_0":[],"supports":["watch","teleport"]}}"#)
+        #expect(event == .sessions([], supports: [.watch, ControlRequest.Feature(rawValue: "teleport")]))
+    }
+
+    // An older Beam hangs up on an event it cannot decode, so these go only
+    // to a connection that asked to watch.
+    @Test func anOlderBeamCannotReadTheEventsAddedSince() throws {
+        let session = try session()
+        for event in [ControlEvent.started(session), .changed(session), .ended(pane: session.pane)] {
+            #expect(throws: (any Error).self) { try recode(event, as: FirstEvent.self) }
+        }
+    }
+}

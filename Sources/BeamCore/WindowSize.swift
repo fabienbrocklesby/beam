@@ -1,6 +1,8 @@
-/// A terminal's size in cells and pixels, as `TIOCGWINSZ` reports it. On the
-/// wire it is four little-endian `UInt16`s: columns, rows, width, height.
-public struct WindowSize: Equatable, Sendable {
+/// A terminal's size in cells and pixels, as `TIOCGWINSZ` reports it. In an
+/// attach header and a resize frame it is four little-endian `UInt16`s:
+/// columns, rows, width, height. In a control message it is those four by
+/// name.
+public struct WindowSize: Codable, Equatable, Sendable {
     public enum Failure: Error, Equatable {
         case malformed
     }

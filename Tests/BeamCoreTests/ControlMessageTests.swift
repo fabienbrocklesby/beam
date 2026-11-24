@@ -6,9 +6,17 @@ import Testing
 /// control connection, and what `beam hook` sends.
 struct ControlMessageTests {
     let pane = Pane.ID()
+    let size = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
 
     @Test func requestsTravelAsJSONInControlFrames() throws {
-        for request in [ControlRequest.list, .end(pane: pane), .endAll] {
+        let create = ControlRequest.Create(
+            pane: pane, folder: "/Users/me/Code", environment: ["TERM=xterm-ghostty", "LANG=en_NZ.UTF-8"], size: size,
+            initialInput: "claude\n", agent: .claude)
+        let shell = ControlRequest.Create(pane: pane, folder: "/Users/me", environment: [], size: size)
+        let requests = [
+            ControlRequest.list, .end(pane: pane), .endAll, .watch, .create(create), .create(shell), .claim(pane: pane),
+        ]
+        for request in requests {
             let frame = try DaemonFrame(.control, encoding: request)
             #expect(frame.kind == .control)
             #expect(try frame.decode(ControlRequest.self) == request)
@@ -18,10 +26,19 @@ struct ControlMessageTests {
     @Test func eventsTravelAsJSONInControlFrames() throws {
         let started = AgentReport(pane: pane, agent: .claude, event: .started(session: "abc"))
         let waiting = AgentReport(pane: pane, agent: .claude, event: .waiting(message: "Needs your permission"))
+        let remote = ControlEvent.Session(
+            pane: pane, reports: [started], folder: "/Users/me/Code", title: "claude", agent: .claude, size: size,
+            sizeOwner: .viewer, madeRemotely: true)
+        let local = ControlEvent.Session(pane: pane, reports: [], folder: "/Users/me", size: size, sizeOwner: .pane)
         let events = [
             ControlEvent.sessions([ControlEvent.Session(pane: pane, reports: [started, waiting])]),
             .sessions([]),
+            .sessions([remote, local], supports: [.watch, .create, .claim]),
+            .sessions([], supports: []),
             .report(waiting),
+            .started(remote),
+            .changed(local),
+            .ended(pane: pane),
         ]
         for event in events {
             let frame = try DaemonFrame(.control, encoding: event)
@@ -39,6 +56,15 @@ struct ControlMessageTests {
     @Test func controlAndReportKindsHaveFixedNumbers() {
         #expect(DaemonFrame.Kind.control.rawValue == 4)
         #expect(DaemonFrame.Kind.report.rawValue == 5)
+    }
+
+    // A size is four numbers by name in JSON, and stays eight bytes in an
+    // attach header.
+    @Test func aSizeTravelsInJSONByName() throws {
+        let data = try JSONEncoder().encode(size)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Int])
+        #expect(object == ["columns": 51, "rows": 30, "width": 408, "height": 510])
+        #expect(try JSONDecoder().decode(WindowSize.self, from: data) == size)
     }
 
     @Test func aPayloadThatIsNotTheMessageFailsToDecode() {

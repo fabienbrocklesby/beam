@@ -123,6 +123,11 @@ final class Daemon {
             sessions[pane]?.hangUp()
         case .endAll:
             for session in sessions.values { session.hangUp() }
+        case .watch, .create, .claim:
+            // Named in no answer yet, so nothing that keeps to the protocol
+            // sends them.
+            Logger.daemon.error("closing a control connection that sent a request beamd did not name")
+            connection.close()
         }
     }
 
