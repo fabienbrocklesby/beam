@@ -17,6 +17,9 @@ public struct SizeOwnership<Client: Hashable & Sendable>: Sendable {
         case surface
         /// A client that is told the pty's size and draws that.
         case viewer
+        /// A viewer that only watches: shown the session as a viewer is,
+        /// and never the owner of its size.
+        case observer
     }
 
     /// What the session does after a client came, went, resized or claimed.
@@ -72,11 +75,11 @@ public struct SizeOwnership<Client: Hashable & Sendable>: Sendable {
     }
 
     /// The first client of a session nobody owns takes its size, as a
-    /// session's only pane always has.
+    /// session's only pane always has, unless it only observes.
     public mutating func attach(_ client: Client, as kind: Kind, size: WindowSize) -> Effect {
         members.removeAll { $0.client == client }
         members.append(Member(client: client, kind: kind, size: size, isLive: false))
-        guard owner == nil else { return settle() }
+        guard owner == nil, kind != .observer else { return settle() }
         owner = client
         return settle(resizingTo: size, announce: true)
     }
@@ -90,7 +93,8 @@ public struct SizeOwnership<Client: Hashable & Sendable>: Sendable {
 
     /// `client` takes the size: the pty becomes its size.
     public mutating func claim(_ client: Client) -> Effect {
-        guard client != owner, let member = members.first(where: { $0.client == client }) else { return Effect() }
+        guard client != owner, let member = members.first(where: { $0.client == client }), member.kind != .observer
+        else { return Effect() }
         owner = client
         return settle(resizingTo: member.size, announce: true)
     }
@@ -114,7 +118,7 @@ public struct SizeOwnership<Client: Hashable & Sendable>: Sendable {
         }
         for index in members.indices {
             let member = members[index]
-            let fits = member.kind == .viewer || (member.size.columns == size.columns && member.size.rows == size.rows)
+            let fits = member.kind != .surface || (member.size.columns == size.columns && member.size.rows == size.rows)
             if fits, !member.isLive { effect.replay.append(member.client) }
             members[index].isLive = fits
         }

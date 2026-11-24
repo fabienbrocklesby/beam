@@ -183,6 +183,34 @@ struct SizeOwnershipTests {
         #expect(ownership.size == phone)
     }
 
+    // Looking must cost nothing: a client that only watches is shown the
+    // session as a viewer is, and can never size it.
+    @Test func anObserverIsShownTheSessionAndNeverOwnsItsSize() {
+        var ownership = Ownership(size: started)
+        let effect = ownership.attach("watcher", as: .observer, size: phone)
+        #expect(effect == Ownership.Effect(resize: nil, replay: ["watcher"], announce: false))
+        #expect(ownership.isLive("watcher"))
+        #expect(ownership.owner == nil)
+        #expect(ownership.size == started)
+
+        #expect(ownership.claim("watcher") == Ownership.Effect())
+        #expect(ownership.resize("watcher", to: mac) == Ownership.Effect())
+        #expect(ownership.owner == nil)
+        #expect(ownership.size == started)
+        #expect(!ownership.hasLiveSurface)
+    }
+
+    // An observer got there first, and the session is still nobody's.
+    @Test func aSessionOnlyObservedGoesToTheNextClientToAttach() {
+        var ownership = Ownership(size: started)
+        _ = ownership.attach("watcher", as: .observer, size: phone)
+        let effect = ownership.attach("pane", as: .surface, size: mac)
+        #expect(ownership.owner == "pane")
+        #expect(effect == Ownership.Effect(resize: mac, replay: ["pane"], announce: true))
+        #expect(ownership.detach("watcher") == Ownership.Effect())
+        #expect(ownership.owner == "pane")
+    }
+
     @Test func aClientNobodyKnowsChangesNothing() {
         var ownership = withPane()
         #expect(ownership.claim("stranger") == Ownership.Effect())
