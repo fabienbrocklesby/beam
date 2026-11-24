@@ -32,6 +32,12 @@ final class VirtualTerminal {
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback)
         var continuation = Self.continuationBytes
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, &continuation)
+        // Grapheme clustering (mode 2027) on, and on again after a full reset:
+        // a pane's terminal has it by Ghostty's default
+        // `grapheme-width-method`, and the two must agree on how wide an
+        // emoji is, or the cursor a replay restores is in another column.
+        var clustering = GhosttyTerminalModeConfig(mode: ghostty_mode_new(2027, false), value: true)
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &clustering)
         let answer: GhosttyTerminalWritePtyFn = { _, owner, bytes, count in
             guard let owner, let bytes else { return }
             // libghostty-vt calls this from inside `write`, on the main queue.
@@ -117,6 +123,15 @@ final class VirtualTerminal {
         guard ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_AT_PROMPT, &atPrompt) == GHOSTTY_SUCCESS
         else { return false }
         return atPrompt
+    }
+
+    /// Where the cursor is on the active screen, from zero.
+    var cursor: (column: Int, row: Int) {
+        var column: UInt16 = 0
+        var row: UInt16 = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_X, &column)
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row)
+        return (Int(column), Int(row))
     }
 
     private var title: String {

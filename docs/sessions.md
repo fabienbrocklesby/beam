@@ -74,8 +74,11 @@ tabstops, kitty keyboard flags, pwd as OSC 7, cursor), then OSC 4 for any
 palette entry an app changed, then the title, then the terminal's unfinished
 escape sequence if a read ended inside one, then live output. The formatter's
 own palette option writes all 256 entries, which would replace Beam's theme,
-so it stays off. beamd handles a session's reads and its attach on one serial
-queue, so no output falls between the replay and the stream. Replayed modes
+so it stays off. beamd's terminal clusters graphemes (mode 2027) by default,
+as a pane's does, so both agree on how wide an emoji is and the replayed
+cursor lands in the pane's column. beamd handles a session's reads and its
+attach on one serial queue, so no output falls between the replay and the
+stream. Replayed modes
 make Ghostty report its colour scheme and focus straight away; those reports
 reach the agent, as they would in a fresh terminal.
 
