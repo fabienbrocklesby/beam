@@ -1,5 +1,6 @@
 import BeamCore
 import GhosttyVt
+import os
 
 /// A session's screen, kept by libghostty-vt from everything the session
 /// prints, so a pane that attaches later can be given it back. The only code
@@ -70,29 +71,90 @@ final class VirtualTerminal {
     /// Everything a fresh terminal needs to show what this one shows, and to
     /// carry on from where its input stopped (see `docs/sessions.md`).
     func replay() -> [UInt8] {
-        ReplaySequence.reset + formatted() + ReplaySequence.palette(palette(.current), defaults: palette(.defaults))
+        ReplaySequence.reset + screenBehind() + Self.format(terminal, .terminal)
+            + ReplaySequence.palette(palette(.current), defaults: palette(.defaults))
             + ReplaySequence.title(title) + ReplaySequence.inputStart(atPrompt: isCursorAtPrompt) + continuation()
     }
 
-    /// Screen and scrollback with their styles, the modes that differ from
-    /// the defaults, and the cursor, as VT sequences.
-    private func formatted() -> [UInt8] {
+    /// While a full screen program has the alternate screen: the primary
+    /// screen behind it, then the step onto the alternate one. Nothing
+    /// otherwise.
+    ///
+    /// The formatter writes only the screen in front, so the one behind is
+    /// read from a copy of the terminal taken off the alternate screen. It is
+    /// written without the terminal's modes and margins, which are the
+    /// program's: its rows are the shell's, laid out under the defaults, and
+    /// the pass for the screen in front must start from a terminal whose
+    /// margins are still unset.
+    private func screenBehind() -> [UInt8] {
+        guard isOnAlternateScreen else { return [] }
+        guard let copy = copy() else {
+            Logger.daemon.error("a session's terminal could not be copied: its primary screen is not replayed")
+            return []
+        }
+        defer { ghostty_terminal_free(copy) }
+        // ESC leaves whatever sequence or character a read ended inside of.
+        // 1049 off also puts the cursor back where the program found it, and
+        // 1049 on in the replay saves it there again, so a program that
+        // leaves with 1049 finds it. One that leaves with 47 or 1047 takes
+        // the alternate screen's cursor with it instead.
+        ghostty_terminal_vt_write(copy, ReplaySequence.primaryScreen, ReplaySequence.primaryScreen.count)
+        return Self.format(copy, .screen) + ReplaySequence.alternateScreen
+    }
+
+    /// A second terminal in this one's state, through a snapshot. The caller
+    /// frees it.
+    private func copy() -> GhosttyTerminal? {
+        var bytes: UnsafeMutablePointer<UInt8>?
+        var count = 0
+        guard ghostty_snapshot_encode_alloc(terminal, nil, &bytes, &count) == GHOSTTY_SUCCESS, let bytes else {
+            return nil
+        }
+        defer { ghostty_free(nil, bytes, count) }
+        var decoder: GhosttySnapshotDecoder?
+        guard ghostty_snapshot_decoder_new_buf(nil, &decoder, bytes, count) == GHOSTTY_SUCCESS else { return nil }
+        defer { ghostty_snapshot_decoder_free(decoder) }
+        var copy: GhosttyTerminal?
+        guard ghostty_snapshot_decoder_decode(decoder, &copy) == GHOSTTY_SUCCESS else { return nil }
+        return copy
+    }
+
+    /// The active screen and its scrollback as plain text, a line that
+    /// wrapped as one line.
+    var text: String {
+        String(decoding: Self.format(terminal, .text), as: UTF8.self)
+    }
+
+    /// What one pass of the formatter writes of a terminal's active screen.
+    private enum Formatting {
+        /// The screen and scrollback with their styles and the cursor, and
+        /// what belongs to the terminal as a whole: the modes that differ
+        /// from the defaults, margins, tabstops, keyboard state, directory.
+        case terminal
+        /// The screen and scrollback with their styles and the cursor only.
+        case screen
+        /// Text alone, with wrapped lines joined.
+        case text
+    }
+
+    private static func format(_ terminal: GhosttyTerminal, _ formatting: Formatting) -> [UInt8] {
         var options = GhosttyFormatterTerminalOptions()
         options.size = MemoryLayout<GhosttyFormatterTerminalOptions>.size
-        options.emit = GHOSTTY_FORMATTER_FORMAT_VT
+        options.emit = formatting == .text ? GHOSTTY_FORMATTER_FORMAT_PLAIN : GHOSTTY_FORMATTER_FORMAT_VT
+        options.unwrap = formatting == .text
         options.extra.size = MemoryLayout<GhosttyFormatterTerminalExtra>.size
-        options.extra.modes = true
-        options.extra.scrolling_region = true
-        options.extra.tabstops = true
-        options.extra.pwd = true
-        options.extra.keyboard = true
+        options.extra.modes = formatting == .terminal
+        options.extra.scrolling_region = formatting == .terminal
+        options.extra.tabstops = formatting == .terminal
+        options.extra.pwd = formatting == .terminal
+        options.extra.keyboard = formatting == .terminal
         options.extra.screen.size = MemoryLayout<GhosttyFormatterScreenExtra>.size
-        options.extra.screen.cursor = true
-        options.extra.screen.style = true
-        options.extra.screen.hyperlink = true
-        options.extra.screen.protection = true
-        options.extra.screen.kitty_keyboard = true
-        options.extra.screen.charsets = true
+        options.extra.screen.cursor = formatting != .text
+        options.extra.screen.style = formatting != .text
+        options.extra.screen.hyperlink = formatting != .text
+        options.extra.screen.protection = formatting != .text
+        options.extra.screen.kitty_keyboard = formatting != .text
+        options.extra.screen.charsets = formatting != .text
         var formatter: GhosttyFormatter?
         guard ghostty_formatter_terminal_new(nil, &formatter, terminal, options) == GHOSTTY_SUCCESS else { return [] }
         defer { ghostty_formatter_free(formatter) }
@@ -132,6 +194,20 @@ final class VirtualTerminal {
         _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_X, &column)
         _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row)
         return (Int(column), Int(row))
+    }
+
+    /// Whether a full screen program has the alternate screen in front.
+    var isOnAlternateScreen: Bool {
+        var screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen)
+        return screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE
+    }
+
+    /// Rows that have scrolled off the top of the active screen.
+    var scrollbackRows: Int {
+        var rows = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &rows)
+        return rows
     }
 
     private var title: String {

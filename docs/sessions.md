@@ -82,6 +82,17 @@ stream. Replayed modes
 make Ghostty report its colour scheme and focus straight away; those reports
 reach the agent, as they would in a fresh terminal.
 
+The formatter writes only the screen in front. While a full screen program
+(vim, less, Claude Code) has the alternate screen, the replay carries both:
+after the reset come the primary screen's rows, scrollback and cursor, then
+mode 1049 on, then the alternate screen as above. So the shell's output is
+still there when the program quits. beamd reads the primary screen from a
+copy of its terminal, made through a libghostty-vt snapshot and taken off the
+alternate screen with mode 1049 off, which leaves the session's own terminal
+alone. Those rows are written without the terminal's modes and margins: they
+are the program's, not the shell's, and the formatter writes the screen in
+front expecting margins that are still unset.
+
 **Queries.** While attached, Ghostty answers terminal queries (device
 attributes, cursor position, colours) through the pump, and beamd drops its
 own terminal's answers. While detached, beamd's terminal answers them, so an
@@ -167,12 +178,6 @@ terminal has the cursor at the prompt.
 
 ## Known limits
 
-- A session restored while a full-screen program (vim, less, htop) is on the
-  alternate screen gets that screen back; the primary screen behind it starts
-  empty in the pane (beamd still has it). The formatter only writes the
-  active screen. Claude Code 2.1 runs full screen on the alternate screen,
-  so this reaches it: after a reattach, the shell output from before
-  `claude` started is gone from the pane once Claude quits.
 - Prompt marks on replayed rows are not carried, only the cursor's, so
   jumping between prompts does not reach history from before a reattach.
 - Bell, clipboard writes and desktop notifications an agent sends while

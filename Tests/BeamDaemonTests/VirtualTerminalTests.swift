@@ -64,4 +64,116 @@ struct VirtualTerminalTests {
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
         #expect(try session(after: "\u{1b}[?2027l" + family).cursor.column == 6)
     }
+
+    /// Sixty styled commands and their output, so most of it is scrollback,
+    /// ending on a command that has been typed and entered.
+    private let shellHistory =
+        (0..<60).map { "\u{1b}[1;34m~/Code\u{1b}[0m \u{1b}[32m>\u{1b}[0m echo line \($0)\r\nline \($0)\r\n" }.joined()
+        + "\u{1b}[1;34m~/Code\u{1b}[0m \u{1b}[32m>\u{1b}[0m vim\r\n"
+
+    /// What a full screen program draws once it has the alternate screen.
+    private let fullScreen =
+        "\u{1b}[2J\u{1b}[H\u{1b}[?2004h\u{1b}[3;5H\u{1b}[1mFULL SCREEN\u{1b}[0m\u{1b}[10;1Hbody one\r\nbody two"
+        + "\u{1b}[23;1H> typing here"
+
+    private func feed(_ terminal: VirtualTerminal, _ bytes: [UInt8]) {
+        bytes.withUnsafeBytes { terminal.write($0) }
+    }
+
+    private func feed(_ terminal: VirtualTerminal, _ text: String) {
+        feed(terminal, Array(text.utf8))
+    }
+
+    /// A pane fed `session`'s replay, as beam-attach feeds Ghostty's terminal.
+    private func pane(attachedTo session: VirtualTerminal) throws -> VirtualTerminal {
+        let pane = try VirtualTerminal(size: size)
+        feed(pane, session.replay())
+        return pane
+    }
+
+    private func expectSameScreen(_ pane: VirtualTerminal, _ session: VirtualTerminal) {
+        #expect(pane.isOnAlternateScreen == session.isOnAlternateScreen)
+        #expect(pane.text == session.text)
+        #expect(pane.scrollbackRows == session.scrollbackRows)
+        #expect(pane.cursor.column == session.cursor.column)
+        #expect(pane.cursor.row == session.cursor.row)
+    }
+
+    @Test func aShellsRowsScrollbackAndCursorComeBack() throws {
+        let session = try session(after: shellHistory)
+        #expect(session.scrollbackRows > 0)
+        expectSameScreen(try pane(attachedTo: session), session)
+    }
+
+    // A full screen program draws on the alternate screen while the shell's
+    // rows wait behind it on the primary. A pane given only the screen in
+    // front comes back to an empty one when the program quits. Each of the
+    // three modes that reach the alternate screen leaves it its own way.
+    @Test(arguments: [47, 1047, 1049])
+    func aFullScreenProgramKeepsTheShellBehindIt(mode: Int) throws {
+        let session = try session(after: shellHistory + "\u{1b}[?\(mode)h" + fullScreen)
+        let pane = try pane(attachedTo: session)
+        #expect(pane.isOnAlternateScreen)
+        expectSameScreen(pane, session)
+
+        feed(session, "\u{1b}[?\(mode)l")
+        feed(pane, "\u{1b}[?\(mode)l")
+        #expect(!pane.isOnAlternateScreen)
+        #expect(session.text.contains("line 0\n"))
+        #expect(session.scrollbackRows > 0)
+        expectSameScreen(pane, session)
+    }
+
+    // The program is still drawing on the session's terminal: reading the
+    // screen behind it must not move the session off the one in front.
+    @Test func takingTheReplayLeavesTheSessionAsItWas() throws {
+        let session = try session(after: shellHistory + "\u{1b}[?1049h" + fullScreen)
+        let text = session.text
+        let cursor = session.cursor
+        _ = session.replay()
+        #expect(session.isOnAlternateScreen)
+        #expect(session.text == text)
+        #expect(session.cursor.column == cursor.column)
+        #expect(session.cursor.row == cursor.row)
+    }
+
+    // A read can end inside an escape sequence or a character. The replay
+    // ends with that unfinished part, and the screen behind must still be
+    // found: the copy it is read from is left inside the same sequence.
+    @Test(arguments: [
+        (Array("\u{1b}]2;half a ti".utf8), Array("tle\u{07}".utf8)),
+        (Array("\u{1b}[3".utf8), Array("1mred".utf8)),
+        ([0xF0, 0x9F] as [UInt8], [0x98, 0x80] as [UInt8]),
+    ])
+    func aReadThatEndsMidSequenceStillCarriesBothScreens(head: [UInt8], tail: [UInt8]) throws {
+        let session = try session(after: shellHistory + "\u{1b}[?1049h" + fullScreen)
+        feed(session, head)
+        let pane = try pane(attachedTo: session)
+        feed(session, tail)
+        feed(pane, tail)
+        expectSameScreen(pane, session)
+
+        feed(session, "\u{1b}[?1049l")
+        feed(pane, "\u{1b}[?1049l")
+        #expect(session.text.contains("line 0\n"))
+        expectSameScreen(pane, session)
+    }
+
+    // Margins and origin mode belong to the terminal, not to a screen, and
+    // the formatter writes a screen's rows expecting none: under the
+    // program's margins a line feed at the bottom one scrolls the rows above
+    // it away. So they must be set once, after both screens' rows.
+    @Test func aProgramsMarginsDisturbNeitherScreen() throws {
+        let rows = (1...24).map { "\u{1b}[\($0);1Hrow \($0)" }.joined()
+        let session = try session(
+            after: shellHistory + "\u{1b}[?1049h\u{1b}[2J" + rows + "\u{1b}[5;20r\u{1b}[?6h\u{1b}[3;4H")
+        let pane = try pane(attachedTo: session)
+        #expect(session.text.contains("row 24"))
+        expectSameScreen(pane, session)
+
+        feed(session, "\u{1b}[?1049l")
+        feed(pane, "\u{1b}[?1049l")
+        #expect(session.text.contains("line 0\n"))
+        expectSameScreen(pane, session)
+    }
 }

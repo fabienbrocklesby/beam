@@ -17,6 +17,16 @@ public enum ReplaySequence {
     /// whatever it showed before beam-attach connected.
     public static let reset: [UInt8] = Array("\u{1b}c\u{1b}[3J".utf8)
 
+    /// Mode 1049 on: saves the cursor and moves to an empty alternate screen.
+    /// Written between the primary screen's rows and those of the full
+    /// screen program in front of them.
+    public static let alternateScreen: [UInt8] = Array("\u{1b}[?1049h".utf8)
+
+    /// Mode 1049 off: back to the primary screen, with the cursor where it
+    /// was saved. beamd writes it to a copy of a session's terminal to read
+    /// the primary screen from, never to a pane.
+    public static let primaryScreen: [UInt8] = Array("\u{1b}[?1049l".utf8)
+
     /// OSC 4 for each entry of `current` that differs from `defaults`. The
     /// formatter can only write all 256, which would replace the pane's theme
     /// with libghostty-vt's built-in palette.
