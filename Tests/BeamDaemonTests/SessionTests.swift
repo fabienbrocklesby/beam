@@ -6,9 +6,7 @@ import Testing
 @testable import BeamDaemon
 
 /// A session with a pane and viewers attached, over socket pairs, running a
-/// real pty. Its shell is a script made for these tests: no prompt, no echo,
-/// each line typed run as `sh` runs it, so what comes back is only what a
-/// test asked for.
+/// real pty with a `TestShell` on it.
 @MainActor
 @Suite(.timeLimit(.minutes(2)))
 struct SessionTests {
@@ -16,36 +14,15 @@ struct SessionTests {
     private let phone = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
     private let tablet = WindowSize(columns: 100, rows: 40, width: 1000, height: 800)
 
-    /// `ask` writes a query to the terminal and prints what comes back, up
-    /// to the character that ends the answer.
-    private static let shell = #"""
-        #!/bin/sh
-        ask() {
-            stty -icanon min 1 time 0
-            printf "$1"
-            IFS= read -r -d "$2" -t 5 reply
-            stty icanon
-            echo "heard:${reply#?}"
-        }
-        stty -echo
-        echo ready
-        while IFS= read -r line; do eval "$line"; done
-        """#
-
     /// Runs `body` on a session of its own, then ends the session and waits
     /// for its shell to go. `changes` is marked each time the session says
     /// its size or its owner changed.
     private func withSession(_ body: (Session, Changes) async throws -> Void) async throws {
-        let home = FileManager.default.temporaryDirectory.appending(path: "beam-session-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: home) }
-        let shell = home.appending(path: "shell")
-        try Data(Self.shell.utf8).write(to: shell)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shell.path)
+        let shell = try TestShell()
+        defer { shell.remove() }
         let session = try Session(
             AttachRequest(
-                pane: Pane.ID(), size: mac, workingDirectory: home.path,
-                environment: ["SHELL=\(shell.path)", "HOME=\(home.path)", "PATH=/usr/bin:/bin", "TERM=xterm-256color"]))
+                pane: Pane.ID(), size: mac, workingDirectory: shell.home.path, environment: shell.environment))
         let changes = Changes()
         session.onChange = { changes.mark() }
         let (ended, end) = AsyncStream.makeStream(of: Void.self)
@@ -64,8 +41,8 @@ struct SessionTests {
 
     /// The session's pane, attached and past its shell's start.
     private func pane(of session: Session, size: WindowSize? = nil) async throws -> Peer {
-        let pane = try Peer()
-        session.attach(pane.connection, size: size ?? mac)
+        let (pane, connection) = try Peer.pair()
+        session.attach(connection, size: size ?? mac)
         await pane.wait(for: "the shell to start") { pane.text.contains("ready") }
         return pane
     }
@@ -74,9 +51,9 @@ struct SessionTests {
     private func viewer(
         of session: Session, size: WindowSize? = nil, colors: TerminalColors? = nil, observes: Bool? = nil
     ) async throws -> Peer {
-        let viewer = try Peer()
+        let (viewer, connection) = try Peer.pair()
         let request = ViewRequest(pane: session.pane, size: size ?? phone, colors: colors, observes: observes)
-        session.attach(viewer.connection, viewing: request)
+        session.attach(connection, viewing: request)
         await viewer.wait(for: "the session's screen") { viewer.viewed.contains("ready") }
         return viewer
     }
@@ -168,11 +145,11 @@ struct SessionTests {
             pane.type("seq 1 300; echo fi''lled\n")
             await pane.wait(for: "the scrollback to fill") { pane.text.contains("filled\r\n") }
 
-            let bounded = try Peer()
-            session.attach(bounded.connection, viewing: ViewRequest(pane: session.pane, size: phone, scrollback: 5))
+            let (bounded, some) = try Peer.pair()
+            session.attach(some, viewing: ViewRequest(pane: session.pane, size: phone, scrollback: 5))
             await bounded.wait(for: "a bounded screen") { bounded.viewed.contains("filled") }
-            let everything = try Peer()
-            session.attach(everything.connection, viewing: ViewRequest(pane: session.pane, size: phone))
+            let (everything, all) = try Peer.pair()
+            session.attach(all, viewing: ViewRequest(pane: session.pane, size: phone))
             await everything.wait(for: "the whole screen") { everything.viewed.contains("filled") }
 
             let shown = try VirtualTerminal(size: mac)

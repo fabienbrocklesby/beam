@@ -6,7 +6,6 @@ import os
 /// Accepts connections on beamd's socket and keeps every session, by pane,
 /// with what its agent last reported.
 final class Daemon {
-    private let path: String
     private let listener: any DispatchSourceRead
     private var sessions: [Pane.ID: Session] = [:]
     /// Connections that have not yet said what they are for, by descriptor.
@@ -14,16 +13,23 @@ final class Daemon {
     /// Beam's control connection, while Beam runs.
     private var control: Connection?
     private var reports = AgentReports()
+    /// Each time no session runs and nobody is connected: beamd has nothing
+    /// left to keep, and what it does then is its owner's to say.
+    var onIdle: (() -> Void)?
 
-    /// Serves sessions on `listener`, a listening socket at `path`.
-    init(listener socket: Int32, path: String) {
-        self.path = path
+    /// Serves sessions on `listener`, a listening socket, which it closes
+    /// when it goes.
+    init(listener socket: Int32) {
         listener = DispatchSource.makeReadSource(fileDescriptor: socket, queue: .main)
         listener.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.accept(socket) }
         }
         listener.setCancelHandler { close(socket) }
         listener.resume()
+    }
+
+    isolated deinit {
+        listener.cancel()
     }
 
     private func accept(_ socket: Int32) {
@@ -39,7 +45,7 @@ final class Daemon {
             }
             connection.onClose = { [weak self] in
                 self?.connections[descriptor] = nil
-                self?.exitIfIdle()
+                self?.checkIdle()
             }
         }
     }
@@ -88,7 +94,7 @@ final class Daemon {
             session.onEnd = { [weak self] in
                 self?.sessions[request.pane] = nil
                 self?.reports.forget(request.pane)
-                self?.exitIfIdle()
+                self?.checkIdle()
             }
         }
         session.attach(connection, size: request.size)
@@ -106,7 +112,7 @@ final class Daemon {
         connection.onClose = { [weak self, weak connection] in
             guard let self, control === connection else { return }
             control = nil
-            exitIfIdle()
+            checkIdle()
         }
         receive(frame, from: connection)
     }
@@ -153,12 +159,8 @@ final class Daemon {
         }
     }
 
-    /// beamd has nothing left to keep once no session runs and nobody is
-    /// connected, so it goes, taking its socket with it.
-    private func exitIfIdle() {
+    private func checkIdle() {
         guard sessions.isEmpty, connections.isEmpty, control == nil else { return }
-        Logger.daemon.info("no sessions left, exiting")
-        unlink(path)
-        Darwin.exit(EXIT_SUCCESS)
+        onIdle?()
     }
 }

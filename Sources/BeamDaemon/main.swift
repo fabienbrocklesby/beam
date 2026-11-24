@@ -40,7 +40,14 @@ func boundListener() -> Int32 {
     }
 }
 
-let daemon = Daemon(listener: inheritedListener() ?? boundListener(), path: path)
+let daemon = Daemon(listener: inheritedListener() ?? boundListener())
+// With no session left and nobody connected beamd goes, taking its socket
+// with it. The next Beam starts another.
+daemon.onIdle = {
+    Logger.daemon.info("no sessions left, exiting")
+    unlink(path)
+    exit(EXIT_SUCCESS)
+}
 Logger.daemon.info("serving \(path, privacy: .public)")
 // Every handler runs on the main actor, so the main queue has to be drained
 // on the main thread. dispatchMain() would exit that thread and leave the

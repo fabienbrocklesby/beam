@@ -5,17 +5,14 @@ import Testing
 
 @testable import BeamDaemon
 
-/// The far end of a connection to a session, as beam-attach or a viewer
-/// holds it, over a socket pair: what it has been sent, and a way to wait for
-/// more.
+/// The far end of a connection to beamd, as beam-attach, a viewer or Beam
+/// holds it: what it has been sent, and a way to wait for more.
 @MainActor
 final class Peer {
     enum Failure: Error {
         case socketpair(Int32)
     }
 
-    /// The near end, as beamd accepted it.
-    let connection: Connection
     /// Everything it has read of what it was sent.
     private(set) var received: [UInt8] = []
     /// Set once the connection has closed and all sent before that is read.
@@ -26,22 +23,31 @@ final class Peer {
     private var reading = false
     private let changes = Changes()
 
-    /// With `reading` false, a peer that takes nothing until `resume`, as
-    /// one that has fallen behind.
-    init(reading: Bool = true) throws {
-        var descriptors: [Int32] = [0, 0]
-        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else { throw Failure.socketpair(errno) }
-        connection = Connection(descriptor: descriptors[0])
-        _ = fcntl(descriptors[1], F_SETFL, O_NONBLOCK)
+    /// Takes over `descriptor`, its end of a connection.
+    init(descriptor: Int32) {
+        _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
         var on: Int32 = 1
-        setsockopt(descriptors[1], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        descriptor = WatchedDescriptor(descriptors[1])
-        writer = Writer(descriptor: descriptor)
-        source = descriptor.makeReadSource()
+        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        self.descriptor = WatchedDescriptor(descriptor)
+        writer = Writer(descriptor: self.descriptor)
+        source = self.descriptor.makeReadSource()
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.read() }
         }
-        if reading { resume() }
+        resume()
+    }
+
+    /// A peer of a beamd listening at `path`.
+    convenience init(connectingTo path: String) throws {
+        self.init(descriptor: try DaemonSocket.connect(to: path))
+    }
+
+    /// A peer and the connection beamd would have accepted from it, joined
+    /// by a socket pair, for a session with no beamd around it.
+    static func pair() throws -> (peer: Peer, connection: Connection) {
+        var descriptors: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else { throw Failure.socketpair(errno) }
+        return (Peer(descriptor: descriptors[1]), Connection(descriptor: descriptors[0]))
     }
 
     isolated deinit {
@@ -78,6 +84,11 @@ final class Peer {
         send(DaemonFrame(.input, payload: Array(text.utf8)))
     }
 
+    /// Asks as Beam does on its control connection.
+    func send(_ request: ControlRequest) throws {
+        send(try DaemonFrame(.control, encoding: request))
+    }
+
     /// What it was sent, as a pane's terminal is fed it.
     var text: String {
         String(decoding: received, as: UTF8.self)
@@ -90,6 +101,15 @@ final class Peer {
         reader.append(received)
         var events: [ViewEvent] = []
         while let frame = try? reader.next(), let event = try? ViewEvent(frame) { events.append(event) }
+        return events
+    }
+
+    /// What it was sent, read as Beam reads its control connection.
+    var controlEvents: [ControlEvent] {
+        var reader = DaemonFrameReader()
+        reader.append(received)
+        var events: [ControlEvent] = []
+        while let frame = try? reader.next(), let event = try? frame.decode(ControlEvent.self) { events.append(event) }
         return events
     }
 
