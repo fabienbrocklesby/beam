@@ -13,11 +13,13 @@ Beam.app                          beamd                        session
              (C byte pump)          + libghostty-vt terminal
  DaemonClient  <-- control -------> sessions, latest agent report per pane
  beam hook (agent hooks)  -- report --^
+ a viewer  <-- view (framed) ------> the same session, at the session's size
 ```
 
 - **beamd** (`Contents/Helpers/beamd`, Swift) owns every pane's pty and keeps
   its screen in a headless libghostty-vt terminal fed with all of the session's
-  output. It knows nothing about workspaces or agents.
+  output. It knows nothing about workspaces, and of agents only what it is
+  told to pass on. It serves any number of clients at once.
 - **beam-attach** (`Contents/Helpers/beam-attach`, C) is the command each
   Ghostty surface runs. It puts its own tty in raw mode and pumps bytes between
   that tty and the session, so Ghostty renders, encodes keys and answers
@@ -37,9 +39,9 @@ sessions and no Beam connected. A new protocol version means a new socket
 path, so a newer Beam never talks to an older beamd; that older beamd's
 sessions keep running until they end, unseen.
 
-**One Beam.** beamd has one control connection, and a newer one replaces it.
-A second Beam on the same beamd would therefore leave the first without
-agent reports, and end every session its own state file does not name. So
+**One Beam.** beamd serves every control connection it is given, so a second
+Beam on the same beamd would hear what the first hears. It would also end
+every session its own state file does not name, which are the first one's. So
 before it starts its terminal engine, Beam takes an exclusive `flock` on
 `beam-<protocol version>.lock` beside the socket and writes its process ID
 there (`InstanceLock`). A Beam that finds the lock held brings the holder
@@ -65,8 +67,40 @@ Ghostty's `TERM`, `TERMINFO` and `GHOSTTY_RESOURCES_DIR`. Agent commands are
 still typed through the surface's `initial_input`, which reaches the session
 through the pump.
 
-**Replay.** On every attach beamd resizes the session's pty and terminal to
-the client's size first, so the agent redraws once at the right size, then
+**Clients.** A session has at most one pane's terminal, attached through
+beam-attach, and any number of viewers. A newer terminal for the same pane
+replaces the older one. A viewer is a client with no terminal of the
+session's size, a phone for one: it opens a `view` connection, is told the
+size, and draws the session at that size. A view attaches to a session that
+runs and never starts one: a view of a pane with no session is sent `ended`
+and closed. A session can also be started with nobody attached, by `create`
+on a control connection, which carries what beam-attach would have sent and
+what the pane would have typed.
+
+**Size.** A pty has one size, so one client owns it. The first client to
+attach to a session nobody owns takes it, and after that it changes hands
+only by a claim: a `claim` frame from a viewer, or `claim(pane)` on a control
+connection for the pane's own terminal. It is never inferred from input: a
+terminal writes a focus report by itself, and that reads as typing. The size
+stays as it is when its owner leaves. A viewer that only observes never owns
+it, and nothing it sends is taken.
+
+A pane's terminal is live while its grid, columns and rows, is the session's.
+Otherwise it is held: sent nothing, and nothing it writes is taken. When the
+sizes meet again it is given the screen, as on an attach. A viewer is always
+sent the session at the session's size, with each change of size in its
+place among the output.
+
+**Back pressure.** Only a pane's terminal holds the pty back: once it has a
+megabyte of output still to take, beamd stops reading the pty until it has
+taken it, and whatever is printing waits. A viewer is never worth a stall. One
+that falls a megabyte behind, past what was still to be sent of its replay,
+is closed with no `ended` and comes back to a replay, which it can bound to
+the screen and so many rows above it.
+
+**Replay.** When a pane's terminal attaches and takes the size, which it does
+unless a viewer owns it, beamd resizes the session's pty and terminal to the
+client's size first, so the agent redraws once at the right size. Then it
 writes: a full reset (clearing the screen and scrollback, which also wipes the
 "Last login" line `login` printed for beam-attach), then the formatter's VT
 output of the terminal (scrollback, styles, modes, scrolling region,
@@ -99,15 +133,23 @@ alone. Those rows are written without the terminal's modes and margins: they
 are the program's, not the shell's, and the formatter writes the screen in
 front expecting margins that are still unset.
 
-**Queries.** While attached, Ghostty answers terminal queries (device
-attributes, cursor position, size, colours) through the pump, and beamd drops
-its own terminal's answers. While detached, beamd's terminal answers them, so
-an agent that queries the terminal never hangs: device attributes, the cursor
-position, and the size in cells and in pixels, which is the size the pane
-last had. A program that asked for size reports (mode 2048) gets them from
-whichever of the two is answering. beamd's terminal has no colours of its
-own, so the colour queries (OSC 10 and 11) go unanswered while detached, and
-the program falls back to its default.
+**Queries.** While a pane's terminal is attached and live, Ghostty answers
+terminal queries (device attributes, cursor position, size, colours) through
+the pump, and beamd drops its own terminal's answers. With no pane attached,
+or with the pane held, beamd's terminal answers them, so an agent that
+queries the terminal never hangs: device attributes, the cursor position, and
+the size in cells and in pixels, which is the session's. A viewer never
+answers: a program that hears two answers takes the second for typing. A
+program that asked for size reports (mode 2048) gets them from whichever of
+the two is answering.
+
+beamd's terminal answers the colour queries (OSC 10 and 11) with the colours
+of the client the session is sized for, since that is where it is being read:
+a viewer's, when it owns the size and gave its own as it attached, and
+otherwise Beam's theme, which beamd is given on a control connection
+(`colors`) and keeps for every session. Until it has been given any, those
+two go unanswered and the program falls back to its default. Beam does not
+send its theme yet.
 
 **Detach.** Quitting Beam or a crash frees the surfaces, Ghostty hangs up
 beam-attach, and beamd sees the attach connection close. The session keeps
@@ -117,7 +159,9 @@ running. Nothing else detaches a session.
 (closing a pane or a workspace), never when a surface is merely freed.
 Beam > Quit and End Sessions ends all of them, then quits. When a session's
 shell exits on its own, beamd reaps it and closes the attach connection,
-beam-attach exits, and the pane closes as usual.
+beam-attach exits, and the pane closes as usual. A viewer is sent `ended`
+first, so it can tell the end from a connection that dropped. A client that
+was being sent output is sent the last of it before its connection closes.
 
 **Restore.** Beam asks beamd for its live sessions before rebuilding panes.
 A pane with a live session attaches with no initial input. A pane without one
@@ -141,20 +185,57 @@ Every connection opens with one frame naming its kind: `u8 kind, u32 length
 | Kind | From | Payload, then |
 |---|---|---|
 | attach (1) | beam-attach | A `WindowSize` (four little-endian u16: cols, rows, width px, height px), then NUL-terminated: pane ID, cwd, one `KEY=value` per environment variable. Then client frames `input` (2) and `resize` (3); beamd writes raw output back, and closes the connection when the session ends. |
-| control (4) | Beam | A `ControlRequest` as JSON. Every message after it, both ways, is another control frame: `list`, `end(pane)`, `endAll` from Beam; `sessions([pane, latest reports])` and `report(AgentReport)` from beamd. |
+| control (4) | Beam, or any other client | A `ControlRequest` as JSON. Every message after it, both ways, is another control frame. From the client: `list`, `end(pane)`, `endAll`, and where beamd names them, `watch`, `create`, `claim(pane)` and `colors`. From beamd: `sessions([session], supports)` and `report(AgentReport)`, and to a connection that sent `watch`, `started(session)`, `changed(session)` and `ended(pane)`. |
 | report (5) | `beam hook` | One `AgentReport` as JSON. beamd closes the connection after it. |
+| view (6) | a viewer | A `ViewRequest` as JSON: the pane, the viewer's size, and optionally its colours, the most rows of scrollback to replay, and whether it only observes. Then client frames `input` (2), `resize` (3) and `claim` (7, no payload). beamd sends `resized` (9: the size's eight bytes, then one byte, whether this viewer owns it) first and again whenever either changes, `output` (8) for the replay and everything after it, and `ended` (10) before it closes at the session's end. |
 
 Control messages are framed rather than newline-delimited, so both sides
 read every connection with the same frame reader. The framing, the attach
-header, the control messages and the non-blocking `Writer` both sides send
-with live in `BeamCore` with tests. beam-attach writes the same bytes from C.
+header, the control and view messages and the non-blocking `Writer` both
+sides send with live in `BeamCore` with tests. beam-attach writes the same
+bytes from C.
+
+beamd reads everything a client sent before it hung up, whether or not it
+could still answer: Beam asks for every session to end and quits in the same
+breath.
+
+**Sessions as they are listed.** A session in a `sessions` answer, or in
+`started` and `changed`, carries its pane, its agent's latest reports, and
+then, all optional: its folder, its title, the agent it was made to run, its
+size, the kind of client that owns the size (`pane` or `viewer`, absent when
+nobody does), and whether `create` made it.
+
+- The folder is where its shell last said it was (OSC 7, OSC 9;9 or OSC 1337
+  CurrentDir), as a path. An address is read as a pane's terminal reads it,
+  so beamd and the pane name the same folder: it must name its machine, and
+  that machine must be `localhost` or exactly what `gethostname` returns. A
+  shell reached over ssh therefore changes nothing. Until the shell says, the
+  folder is where it started, which is home when the folder asked for has
+  gone, and a report the shell takes back means there again.
+- The title is what a program last set (OSC 0 or 2), absent until one does.
+- `started` is sent after the attach that started the session, so it already
+  says the pane owns the size. A session made by `create` starts with no
+  owner.
+- `changed` is sent a turn of the main queue after the change, and only when
+  the listing differs from the one last announced: an agent animating its
+  title is announced as where it came to rest.
+
+**Clients of different ages.** The beamd of an older Beam.app keeps running
+after an update, and each side hangs up on a message it cannot read. So no
+message changes shape. A `sessions` answer names what this beamd takes beyond
+the first three requests (`supports`: `watch`, `create`, `claim`, `colors`,
+and `view` for the connection kind), and a client sends nothing else. The
+three session events go only to a connection that asked with `watch`. What a
+listed session carries beyond its reports is optional, and an older Beam
+skips it. A view request skips keys it does not know, and `resized` and
+`ended` may grow at their end.
 
 ## Agent state
 
 `BEAM_SOCKET` names beamd's socket, so hooks in a session that outlived Beam
 still land. beamd keeps the latest `started` report and the latest state
 report per session, sends them with `sessions` when Beam connects, and relays
-new ones while Beam is connected. A relaunched Beam therefore shows which
+new ones to every control connection. A relaunched Beam therefore shows which
 agents finished or are waiting while it was quit. There are no notifications
 while Beam is not running. `AgentNotifier` still clears delivered
 notifications at launch: the sidebar shows the state then.
@@ -195,7 +276,10 @@ terminal has the cursor at the prompt.
   detached are dropped.
 - Sessions do not survive logout or reboot. libghostty-vt snapshots could
   make the screen survive later; the processes cannot.
-- One attachment per session.
+- One pane's terminal per session: a second for the same pane replaces the
+  first. Viewers are not limited.
+- Beam does not yet watch sessions, send its theme, or take the size back for
+  a pane that is held. Nothing sends beamd a view yet either.
 - Panes are created when their workspace is first shown. A live session that
   ends before then leaves its pane to start a fresh shell, with nothing
   typed.
@@ -214,10 +298,14 @@ terminal has the cursor at the prompt.
 
 ## Testing
 
-- `BeamCore`: framing, attach header, control messages, report store,
-  pane environment (zsh injection), restore choice (attach or resume),
-  the instance lock.
-- `BeamDaemonTests`: the replay through a real libghostty-vt terminal.
+- `BeamCore`: framing, attach header, control and view messages (held to
+  the JSON an older Beam and beamd speak), who owns a session's size, the
+  folder a shell reports, report store, pane environment (zsh injection),
+  restore choice (attach or resume), the instance lock.
+- `BeamDaemonTests`: the replay through a real libghostty-vt terminal; a
+  session with a pane and viewers, over socket pairs on a real pty running a
+  shell scripted for the tests; beamd's connections against a daemon in the
+  test process, on a real socket.
 - By hand, through beam-attach: stream a long Claude Code response, resize
   mid-stream, scroll back, paste an image path, use an IME, Ctrl+C, Ctrl+Z,
   quit and relaunch mid-stream, close a pane, Quit and End Sessions.
