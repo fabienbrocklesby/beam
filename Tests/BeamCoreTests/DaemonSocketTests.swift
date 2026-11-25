@@ -1,3 +1,4 @@
+import BeamProtocol
 import Darwin
 import Foundation
 import Testing

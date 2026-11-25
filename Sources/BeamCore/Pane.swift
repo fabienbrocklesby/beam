@@ -1,29 +1,10 @@
-import Foundation
+import BeamProtocol
 
 /// One terminal or one document in a workspace: what Beam needs to show it
 /// again. A document pane has no session, so nothing is attached, typed or
 /// reported for it.
 public struct Pane: Codable, Equatable, Identifiable, Sendable {
-    /// Stable for the pane's lifetime and across relaunches. Exported to the
-    /// pane's processes as `BEAM_PANE_ID`.
-    public struct ID: Hashable, Codable, Sendable, CustomStringConvertible {
-        public let uuid: UUID
-
-        public init(uuid: UUID = UUID()) {
-            self.uuid = uuid
-        }
-
-        public init(from decoder: any Decoder) throws {
-            uuid = try decoder.singleValueContainer().decode(UUID.self)
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            var container = encoder.singleValueContainer()
-            try container.encode(uuid)
-        }
-
-        public var description: String { uuid.uuidString }
-    }
+    public typealias ID = PaneID
 
     public let id: ID
     /// Where the shell starts, kept current as the shell reports `cd`. Nil

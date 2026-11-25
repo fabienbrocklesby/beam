@@ -7,7 +7,7 @@
 /// key beamd does not know is skipped, so a viewer and a beamd of different
 /// ages still understand each other.
 public struct ViewRequest: Codable, Equatable, Sendable {
-    public var pane: Pane.ID
+    public var pane: PaneID
     /// The viewer's own size, which the session takes when the viewer
     /// claims it, or is the first to attach to a session nobody owns.
     public var size: WindowSize
@@ -22,7 +22,7 @@ public struct ViewRequest: Codable, Equatable, Sendable {
     public var observes: Bool?
 
     public init(
-        pane: Pane.ID, size: WindowSize, colors: TerminalColors? = nil, scrollback: Int? = nil, observes: Bool? = nil
+        pane: PaneID, size: WindowSize, colors: TerminalColors? = nil, scrollback: Int? = nil, observes: Bool? = nil
     ) {
         self.pane = pane
         self.size = size

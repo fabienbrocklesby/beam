@@ -1,17 +1,9 @@
+import BeamProtocol
+
 /// The escape sequences beamd wraps around libghostty-vt's formatted screen
 /// when a pane attaches, for the state the formatter does not write itself.
 public enum ReplaySequence {
-    public struct Color: Codable, Equatable, Sendable {
-        public var red: UInt8
-        public var green: UInt8
-        public var blue: UInt8
-
-        public init(red: UInt8, green: UInt8, blue: UInt8) {
-            self.red = red
-            self.green = green
-            self.blue = blue
-        }
-    }
+    public typealias Color = TerminalColors.Color
 
     /// Full reset (RIS) then erase scrollback: the pane starts from nothing,
     /// whatever it showed before beam-attach connected.

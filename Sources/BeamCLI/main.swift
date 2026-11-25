@@ -1,4 +1,5 @@
 import BeamCore
+import BeamProtocol
 import Foundation
 
 // `beam hook <agent>`, run by the hooks Beam gives the agents it starts (see

@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 import os
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

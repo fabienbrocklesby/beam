@@ -23,10 +23,14 @@ Nothing else gets installed.
 ## Structure
 
 ```
+Sources/BeamProtocol/    What a host and its clients say to each other: frames,
+                         control and view messages, the types they carry.
+                         Foundation and CryptoKit only.
+                         Fully unit tested.
 Sources/BeamCore/        Pure Swift: Foundation, plus CoreGraphics for geometry
                          types. Models, state machines, persistence, env
-                         sanitizing, protocol types. No AppKit, no GhosttyKit.
-                         Fully unit tested.
+                         sanitizing. No AppKit, no GhosttyKit. Fully unit
+                         tested.
 Sources/Beam/            The AppKit app, one folder per feature
                          (App/, Ghostty/, Workspace/, Sidebar/, ...).
 Sources/Beam/Ghostty/    The only code that imports GhosttyKit or calls ghostty_*.
@@ -39,7 +43,8 @@ Tests/                   Swift Testing.
 vendor/ghostty/          Pinned submodule (v1.4.0). Never edit.
 ```
 
-- Dependencies point one way: `Beam` depends on `BeamCore`, never back.
+- Dependencies point one way: `Beam` depends on `BeamCore`, which depends on
+  `BeamProtocol`, never back.
 - One primary type per file, named after it. Extensions go in `Type+Topic.swift`.
 - Feature folders, not layer folders. No `Utils/`, `Helpers/`, `Managers/`.
 
@@ -115,7 +120,8 @@ non-obvious. No em or en dashes anywhere (code, comments, docs, commits):
 
 ## Testing
 
-- Logic lives in `BeamCore` and gets a failing test first, then the code.
+- Logic lives in `BeamCore`, or in `BeamProtocol` when a phone needs it too,
+  and gets a failing test first, then the code.
 - Every bug fix gets a regression test.
 - UI is checked by using it: run `build/Beam.app/Contents/MacOS/Beam`, follow
   its logs with
@@ -127,8 +133,8 @@ non-obvious. No em or en dashes anywhere (code, comments, docs, commits):
 
 1. For anything bigger than a bug fix, open an issue first and agree on the
    approach. It saves you writing code that will not be merged.
-2. Logic changes start with a failing test in `Tests/BeamCoreTests`. Bug fixes
-   include a regression test.
+2. Logic changes start with a failing test beside the others in `Tests/`.
+   Bug fixes include a regression test.
 3. UI changes include before and after screenshots, in light and dark mode.
 4. `make check` passes.
 5. Commits are one logical change each, with an imperative subject of at most

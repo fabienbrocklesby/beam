@@ -1,3 +1,5 @@
+import BeamProtocol
+
 /// Something the launcher opens in a new pane: an agent, or a plain shell.
 public enum LauncherEntry: Hashable, Sendable {
     case agent(Agent)

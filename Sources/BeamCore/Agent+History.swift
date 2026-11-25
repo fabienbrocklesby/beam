@@ -1,3 +1,4 @@
+import BeamProtocol
 import Foundation
 
 // The conversations an agent's CLI keeps on disk, for the agents Beam can

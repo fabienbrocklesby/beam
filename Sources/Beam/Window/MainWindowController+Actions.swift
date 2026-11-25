@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 // What terminals, menus and the sidebar ask the window to do.
 extension MainWindowController: NSMenuItemValidation {

@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 /// The title bar: the sidebar toggle, then at the trailing end a button
 /// showing the Agents menu while an update waits, a button listing past

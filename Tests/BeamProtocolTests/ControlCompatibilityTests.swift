@@ -1,4 +1,4 @@
-import BeamCore
+import BeamProtocol
 import Foundation
 import Testing
 
@@ -13,7 +13,7 @@ struct ControlCompatibilityTests {
     /// beamd makes of today's JSON.
     private enum FirstRequest: Codable, Equatable {
         case list
-        case end(pane: Pane.ID)
+        case end(pane: PaneID)
         case endAll
     }
 
@@ -21,7 +21,7 @@ struct ControlCompatibilityTests {
     /// today's JSON.
     private enum FirstEvent: Codable, Equatable {
         struct Session: Codable, Equatable {
-            var pane: Pane.ID
+            var pane: PaneID
             var reports: [AgentReport]
         }
 
@@ -37,8 +37,8 @@ struct ControlCompatibilityTests {
         try JSONDecoder().decode(type, from: try JSONEncoder().encode(message))
     }
 
-    private func pane() throws -> Pane.ID {
-        Pane.ID(uuid: try #require(UUID(uuidString: id)))
+    private func pane() throws -> PaneID {
+        PaneID(uuid: try #require(UUID(uuidString: id)))
     }
 
     private func session() throws -> ControlEvent.Session {
@@ -124,8 +124,8 @@ struct ControlCompatibilityTests {
             pane: pane, folder: "/Users/me/Code", environment: ["TERM=xterm-ghostty"],
             size: WindowSize(columns: 51, rows: 30, width: 408, height: 510), initialInput: "claude\n", agent: .claude)
         let colors = TerminalColors(
-            foreground: ReplaySequence.Color(red: 220, green: 221, blue: 222),
-            background: ReplaySequence.Color(red: 10, green: 11, blue: 12))
+            foreground: TerminalColors.Color(red: 220, green: 221, blue: 222),
+            background: TerminalColors.Color(red: 10, green: 11, blue: 12))
         for request in [ControlRequest.watch, .create(create), .claim(pane: pane), .colors(colors)] {
             #expect(throws: (any Error).self) { try recode(request, as: FirstRequest.self) }
             #expect(request.feature != nil)
@@ -158,8 +158,8 @@ struct ControlCompatibilityTests {
             "background":{"red":10,"green":11,"blue":12}}}}
             """
         let colors = TerminalColors(
-            foreground: ReplaySequence.Color(red: 220, green: 221, blue: 222),
-            background: ReplaySequence.Color(red: 10, green: 11, blue: 12))
+            foreground: TerminalColors.Color(red: 220, green: 221, blue: 222),
+            background: TerminalColors.Color(red: 10, green: 11, blue: 12))
         #expect(try decode(ControlRequest.self, from: json) == .colors(colors))
         #expect(ControlRequest.colors(colors).feature == .colors)
         #expect(!ControlRequest.colors(colors).isSupported(by: [.watch, .create, .claim]))

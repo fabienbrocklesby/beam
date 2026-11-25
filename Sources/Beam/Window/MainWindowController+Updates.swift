@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 // Updating agent CLIs from the Agents menu.
 extension MainWindowController {

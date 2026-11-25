@@ -1,4 +1,4 @@
-import BeamCore
+import BeamProtocol
 import Foundation
 import Testing
 
@@ -9,11 +9,11 @@ struct ViewRequestTests {
     private let id = "6F1C2E0A-9B7D-4C3E-8A51-0D2B4E6F8A10"
     private let size = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
     private let colors = TerminalColors(
-        foreground: ReplaySequence.Color(red: 220, green: 221, blue: 222),
-        background: ReplaySequence.Color(red: 10, green: 11, blue: 12))
+        foreground: TerminalColors.Color(red: 220, green: 221, blue: 222),
+        background: TerminalColors.Color(red: 10, green: 11, blue: 12))
 
-    private func pane() throws -> Pane.ID {
-        Pane.ID(uuid: try #require(UUID(uuidString: id)))
+    private func pane() throws -> PaneID {
+        PaneID(uuid: try #require(UUID(uuidString: id)))
     }
 
     private func decode(_ json: String) throws -> ViewRequest {

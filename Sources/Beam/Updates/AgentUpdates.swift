@@ -1,4 +1,5 @@
 import BeamCore
+import BeamProtocol
 import Foundation
 
 /// The installed and latest version of each agent CLI the login shell finds,

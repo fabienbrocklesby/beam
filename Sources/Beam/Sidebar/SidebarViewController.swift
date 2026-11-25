@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 /// The workspace list, in sections: Pinned, the rest under Workspaces, and
 /// Archived while shown. Shows what it is given and reports what the user

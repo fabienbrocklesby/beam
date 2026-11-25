@@ -26,7 +26,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// What a session made with nobody attached starts with: what
     /// beam-attach sends for a pane's, and what the pane would have typed.
     public struct Create: Codable, Equatable, Sendable {
-        public var pane: Pane.ID
+        public var pane: PaneID
         /// Where the shell starts.
         public var folder: String
         /// One `KEY=value` each: the session's whole environment.
@@ -39,7 +39,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         public var agent: Agent?
 
         public init(
-            pane: Pane.ID, folder: String, environment: [String], size: WindowSize, initialInput: String? = nil,
+            pane: PaneID, folder: String, environment: [String], size: WindowSize, initialInput: String? = nil,
             agent: Agent? = nil
         ) {
             self.pane = pane
@@ -55,7 +55,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     case list
     /// Ends the pane's session as closing a terminal ends its shell: the
     /// shell is hung up, and the pane's attachment closes once it exits.
-    case end(pane: Pane.ID)
+    case end(pane: PaneID)
     /// Ends every session, for Quit and End Sessions.
     case endAll
     /// From now on, tell this connection as sessions start, change and end
@@ -66,7 +66,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// Gives the pane's own terminal the session's size back. Beam sends it
     /// for a key pressed in a pane that does not own its size, never for
     /// anything the terminal wrote by itself.
-    case claim(pane: Pane.ID)
+    case claim(pane: PaneID)
     /// The colours of Beam's theme, sent as it connects and when they
     /// change. A session's own terminal answers a program with them while
     /// the size is its pane's and no pane is there to answer.

@@ -190,10 +190,10 @@ Every connection opens with one frame naming its kind: `u8 kind, u32 length
 | view (6) | a viewer | A `ViewRequest` as JSON: the pane, the viewer's size, and optionally its colours, the most rows of scrollback to replay, and whether it only observes. Then client frames `input` (2), `resize` (3) and `claim` (7, no payload). beamd sends `resized` (9: the size's eight bytes, then one byte, whether this viewer owns it) first and again whenever either changes, `output` (8) for the replay and everything after it, and `ended` (10) before it closes at the session's end. |
 
 Control messages are framed rather than newline-delimited, so both sides
-read every connection with the same frame reader. The framing, the attach
-header, the control and view messages and the non-blocking `Writer` both
-sides send with live in `BeamCore` with tests. beam-attach writes the same
-bytes from C.
+read every connection with the same frame reader. The framing and the
+control and view messages live in `BeamProtocol`, the attach header and the
+non-blocking `Writer` both sides send with in `BeamCore`, all with tests.
+beam-attach writes the same bytes from C.
 
 beamd reads everything a client sent before it hung up, whether or not it
 could still answer: Beam asks for every session to end and quits in the same
@@ -298,8 +298,9 @@ terminal has the cursor at the prompt.
 
 ## Testing
 
-- `BeamCore`: framing, attach header, control and view messages (held to
-  the JSON an older Beam and beamd speak), who owns a session's size, the
+- `BeamProtocol`: framing, control and view messages (held to the JSON an
+  older Beam and beamd speak).
+- `BeamCore`: attach header, who owns a session's size, the
   folder a shell reports, report store, pane environment (zsh injection),
   restore choice (attach or resume), the instance lock.
 - `BeamDaemonTests`: the replay through a real libghostty-vt terminal; a

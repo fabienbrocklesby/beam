@@ -1,3 +1,5 @@
+import BeamProtocol
+
 /// How a relaunched Beam meets the sessions beamd kept running while it was
 /// not.
 public struct SessionRestore: Equatable, Sendable {

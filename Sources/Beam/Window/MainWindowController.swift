@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 import os
 
 /// Beam's one window: the workspace sidebar beside the selected workspace.

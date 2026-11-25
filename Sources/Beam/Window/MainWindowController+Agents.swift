@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 // What agents report through their hooks, and what the user has seen of it.
 extension MainWindowController {

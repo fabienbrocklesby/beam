@@ -1,3 +1,4 @@
+import BeamProtocol
 import Foundation
 
 /// What beam-attach sends as it connects: the pane it serves, its window size,

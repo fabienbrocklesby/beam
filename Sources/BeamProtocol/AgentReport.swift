@@ -28,7 +28,7 @@ public struct AgentReport: Codable, Equatable, Sendable {
         }
     }
 
-    public let pane: Pane.ID
+    public let pane: PaneID
     public let agent: Agent
     public let event: Event
     /// The files a tool result's input or a finished turn's reply named.
@@ -36,7 +36,7 @@ public struct AgentReport: Codable, Equatable, Sendable {
     /// still understand each other.
     public let files: Files?
 
-    public init(pane: Pane.ID, agent: Agent, event: Event, files: Files? = nil) {
+    public init(pane: PaneID, agent: Agent, event: Event, files: Files? = nil) {
         self.pane = pane
         self.agent = agent
         self.event = event

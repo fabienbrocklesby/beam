@@ -22,14 +22,21 @@ let package = Package(
             name: "GhosttyVt",
             path: "vendor/ghostty/macos/GhosttyVt.xcframework"
         ),
+        // What a host and its clients say to each other, a phone among them:
+        // Foundation and CryptoKit only.
+        .target(
+            name: "BeamProtocol",
+            swiftSettings: strict
+        ),
         // Pure Swift: models, state machines, persistence. No AppKit, no GhosttyKit.
         .target(
             name: "BeamCore",
+            dependencies: ["BeamProtocol"],
             swiftSettings: strict
         ),
         .executableTarget(
             name: "Beam",
-            dependencies: ["BeamCore", "GhosttyKit"],
+            dependencies: ["BeamCore", "BeamProtocol", "GhosttyKit"],
             // An AppKit app lives on the main thread; code that runs elsewhere
             // opts out with `nonisolated`. SwiftPM copies both xcframeworks'
             // headers into one folder, where GhosttyKit's umbrella header
@@ -59,7 +66,7 @@ let package = Package(
         // two binaries share a build folder, and APFS ignores case.
         .executableTarget(
             name: "BeamCLI",
-            dependencies: ["BeamCore"],
+            dependencies: ["BeamCore", "BeamProtocol"],
             swiftSettings: strict
         ),
         // beamd, bundled as Beam.app/Contents/Helpers/beamd: owns every pane's
@@ -67,7 +74,7 @@ let package = Package(
         // everything on the main queue, like the app.
         .executableTarget(
             name: "BeamDaemon",
-            dependencies: ["BeamCore", "GhosttyVt", "SessionSpawn"],
+            dependencies: ["BeamCore", "BeamProtocol", "GhosttyVt", "SessionSpawn"],
             swiftSettings: strict + [.defaultIsolation(MainActor.self)],
             linkerSettings: [.linkedLibrary("c++")]
         ),
@@ -85,8 +92,13 @@ let package = Package(
             cSettings: [.treatAllWarnings(as: .error), .enableWarning("all"), .enableWarning("extra")]
         ),
         .testTarget(
+            name: "BeamProtocolTests",
+            dependencies: ["BeamProtocol"],
+            swiftSettings: strict
+        ),
+        .testTarget(
             name: "BeamCoreTests",
-            dependencies: ["BeamCore"],
+            dependencies: ["BeamCore", "BeamProtocol"],
             swiftSettings: strict
         ),
         .testTarget(
@@ -97,7 +109,7 @@ let package = Package(
         // The beamd code that calls libghostty-vt, so these run it for real.
         .testTarget(
             name: "BeamDaemonTests",
-            dependencies: ["BeamDaemon"],
+            dependencies: ["BeamDaemon", "BeamCore", "BeamProtocol"],
             swiftSettings: strict
         ),
     ]

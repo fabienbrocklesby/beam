@@ -1,3 +1,4 @@
+import BeamProtocol
 import Foundation
 
 /// How the agents in a pane report their state: each agent CLI is given

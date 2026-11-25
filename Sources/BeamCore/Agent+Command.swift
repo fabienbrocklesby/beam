@@ -1,19 +1,9 @@
+import BeamProtocol
 import Foundation
 
-/// A coding agent CLI the launcher can start in a pane.
-public enum Agent: String, CaseIterable, Codable, Sendable {
-    case claude, codex, gemini, antigravity, kimi
-
-    public var name: String {
-        switch self {
-        case .claude: "Claude"
-        case .codex: "Codex"
-        case .gemini: "Gemini"
-        case .antigravity: "Antigravity"
-        case .kimi: "Kimi"
-        }
-    }
-
+// What is typed into a shell to start an agent or carry one on, and where a
+// shell finds it.
+extension Agent {
     /// The program's name on `PATH`, which on its own starts a new session.
     public var command: String {
         switch self {

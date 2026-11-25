@@ -1,4 +1,4 @@
-import BeamCore
+import BeamProtocol
 import Testing
 
 /// What beamd sends a viewer, a frame each.

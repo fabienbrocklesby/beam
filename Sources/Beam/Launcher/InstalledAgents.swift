@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 import os
 
 /// The agent CLIs the user's shell would find, which are the ones the

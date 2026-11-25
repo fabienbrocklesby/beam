@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 extension AgentState {
     /// What VoiceOver and tooltips call the state.

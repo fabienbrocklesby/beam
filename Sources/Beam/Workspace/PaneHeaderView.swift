@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 /// The strip along the top of a pane in a split: its agent's state, the
 /// pane's title, an open button for a document and a close button. Clicking

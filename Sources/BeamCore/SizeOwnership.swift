@@ -1,3 +1,5 @@
+import BeamProtocol
+
 /// Who decides a session's size, and which of its clients may be shown it.
 ///
 /// A pty has one size and a session may have several clients of different

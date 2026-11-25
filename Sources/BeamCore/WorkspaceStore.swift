@@ -1,3 +1,4 @@
+import BeamProtocol
 import Foundation
 
 /// Every workspace, which one is selected, and the rules for opening,

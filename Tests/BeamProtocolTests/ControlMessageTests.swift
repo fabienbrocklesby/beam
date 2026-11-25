@@ -1,11 +1,11 @@
-import BeamCore
+import BeamProtocol
 import Foundation
 import Testing
 
 /// What Beam and beamd say to each other once a connection has opened as a
 /// control connection, and what `beam hook` sends.
 struct ControlMessageTests {
-    let pane = Pane.ID()
+    let pane = PaneID()
     let size = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
 
     @Test func requestsTravelAsJSONInControlFrames() throws {
@@ -14,8 +14,8 @@ struct ControlMessageTests {
             initialInput: "claude\n", agent: .claude)
         let shell = ControlRequest.Create(pane: pane, folder: "/Users/me", environment: [], size: size)
         let colors = TerminalColors(
-            foreground: ReplaySequence.Color(red: 220, green: 221, blue: 222),
-            background: ReplaySequence.Color(red: 10, green: 11, blue: 12))
+            foreground: TerminalColors.Color(red: 220, green: 221, blue: 222),
+            background: TerminalColors.Color(red: 10, green: 11, blue: 12))
         let requests = [
             ControlRequest.list, .end(pane: pane), .endAll, .watch, .create(create), .create(shell), .claim(pane: pane),
             .colors(colors),

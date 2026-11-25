@@ -1,3 +1,5 @@
+import BeamProtocol
+
 /// What each session's agent has reported that still holds, so a Beam that
 /// connects later learns what happened while it was not running.
 ///

@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 import UserNotifications
 import os
 

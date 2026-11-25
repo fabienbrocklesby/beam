@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 import Quartz
 
 /// One pane on screen: its terminal or its document, a header while it

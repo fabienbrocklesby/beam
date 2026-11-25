@@ -1,3 +1,4 @@
+import BeamProtocol
 import Foundation
 
 /// The panes for one project folder.

@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 /// The Agents menu: each installed agent's version, how it was installed and
 /// its update, then Update All and Check for Updates.

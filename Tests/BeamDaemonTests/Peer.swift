@@ -1,4 +1,5 @@
 import BeamCore
+import BeamProtocol
 import Darwin
 import Dispatch
 import Testing

@@ -13,7 +13,7 @@ public enum ControlEvent: Codable, Equatable, Sendable {
             case viewer
         }
 
-        public var pane: Pane.ID
+        public var pane: PaneID
         /// What its agent reported that still holds, to apply in order (see
         /// `AgentReports`).
         public var reports: [AgentReport]
@@ -33,7 +33,7 @@ public enum ControlEvent: Codable, Equatable, Sendable {
         public var madeRemotely: Bool?
 
         public init(
-            pane: Pane.ID, reports: [AgentReport], folder: String? = nil, title: String? = nil, agent: Agent? = nil,
+            pane: PaneID, reports: [AgentReport], folder: String? = nil, title: String? = nil, agent: Agent? = nil,
             size: WindowSize? = nil, sizeOwner: SizeOwner? = nil, madeRemotely: Bool? = nil
         ) {
             self.pane = pane
@@ -59,5 +59,5 @@ public enum ControlEvent: Codable, Equatable, Sendable {
     /// A session's folder, title, size or size owner changed.
     case changed(Session)
     /// A session ended.
-    case ended(pane: Pane.ID)
+    case ended(pane: PaneID)
 }

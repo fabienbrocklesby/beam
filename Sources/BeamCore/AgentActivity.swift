@@ -1,3 +1,5 @@
+import BeamProtocol
+
 /// The agent state of every pane whose agent has reported one, and which
 /// agent that is. Not saved: agents report afresh when they start again.
 public struct AgentActivity: Equatable, Sendable {

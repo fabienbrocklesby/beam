@@ -1,3 +1,4 @@
+import BeamProtocol
 import Foundation
 
 /// Reads the JSON an agent CLI passes its hooks on stdin. Claude Code and

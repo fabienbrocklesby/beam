@@ -1,4 +1,5 @@
 import BeamCore
+import BeamProtocol
 import Testing
 
 struct AgentTests {

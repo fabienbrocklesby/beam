@@ -1,3 +1,5 @@
+import BeamProtocol
+
 /// The files each pane's agent has touched in the turn it is on, so the
 /// names its reply ends the turn with can be found where it put them: an
 /// agent writes a screenshot to a scratchpad and names it by its name alone.

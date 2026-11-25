@@ -1,5 +1,6 @@
 import AppKit
 import BeamCore
+import BeamProtocol
 
 // The conversations the installed agents keep for the selected workspace's
 // folder.
