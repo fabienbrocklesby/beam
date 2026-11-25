@@ -33,6 +33,21 @@ struct DeviceNameTests {
         #expect(DeviceName("\tMac").rawValue == "Mac")
     }
 
+    // A name is shown inside a sentence of the host's own: "Paired with
+    // NAME". One that turns the direction of text and never turns it back
+    // would rewrite the rest of the sentence for whoever reads it. Joiners
+    // are not that, and an emoji is made of them.
+    @Test func aNameCannotTurnTheTextAroundIt() {
+        let turns = ["\u{202E}", "\u{202A}", "\u{202C}", "\u{2066}", "\u{2069}", "\u{200F}", "\u{061C}"]
+        for turn in turns {
+            #expect(DeviceName(rawValue: "Mac" + turn + "mini") == nil, "\(turn.unicodeScalars.map(\.value))")
+            #expect(DeviceName("Mac" + turn + "mini").rawValue == "Macmini")
+        }
+        let technologist = "\u{1F468}\u{200D}\u{1F4BB}"
+        #expect(DeviceName(rawValue: "Mac " + technologist)?.rawValue == "Mac " + technologist)
+        #expect(DeviceName("Mac " + technologist).rawValue == "Mac " + technologist)
+    }
+
     // What another end sent is taken or refused, never mended: a name that
     // had to be cut was not written by anything that speaks this protocol.
     @Test func anotherEndsNameIsTakenWholeOrRefused() {
