@@ -1,4 +1,4 @@
-.PHONY: ghostty app debug run format lint test check bench launch dmg clean
+.PHONY: ghostty app debug run format lint test ios check bench launch dmg clean
 
 SWIFT_PATHS = Package.swift Sources Tests scripts
 
@@ -26,8 +26,14 @@ lint:
 test:
 	swift test
 
+# What a phone is built from, compiled for iOS, so nothing only a Mac has
+# gets into it. In a build folder of its own, which leaves the Mac's alone.
+ios:
+	swift build --target BeamProtocol --triple arm64-apple-ios \
+		--sdk "$$(xcrun --sdk iphoneos --show-sdk-path)" --scratch-path .build/ios
+
 # Everything a commit must pass. The pre-commit hook runs the fast half.
-check: lint test app
+check: lint test ios app
 	scripts/budget.sh
 
 bench: app

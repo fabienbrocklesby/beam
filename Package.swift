@@ -9,7 +9,7 @@ let strict: [SwiftSetting] = [
 
 let package = Package(
     name: "Beam",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     targets: [
         // Built from vendor/ghostty by scripts/build-ghostty.sh.
         .binaryTarget(
@@ -23,7 +23,7 @@ let package = Package(
             path: "vendor/ghostty/macos/GhosttyVt.xcframework"
         ),
         // What a host and its clients say to each other, a phone among them:
-        // Foundation and CryptoKit only.
+        // Foundation and CryptoKit only, and the one target built for iOS.
         .target(
             name: "BeamProtocol",
             swiftSettings: strict

@@ -17,15 +17,16 @@ make ghostty                                    # libghostty, a few minutes
 make run
 ```
 
-You need Xcode and Zig (the version in `vendor/ghostty/build.zig.zon`).
-Nothing else gets installed.
+You need Xcode with its iOS platform (`make check` builds the protocol for a
+phone) and Zig (the version in `vendor/ghostty/build.zig.zon`). Nothing else
+gets installed.
 
 ## Structure
 
 ```
 Sources/BeamProtocol/    What a host and its clients say to each other: frames,
                          control and view messages, the types they carry.
-                         Foundation and CryptoKit only.
+                         Foundation and CryptoKit only, built for iOS too.
                          Fully unit tested.
 Sources/BeamCore/        Pure Swift: Foundation, plus CoreGraphics for geometry
                          types. Models, state machines, persistence, env
@@ -55,7 +56,8 @@ make app      # build/Beam.app (release)
 make run      # build and launch
 make test     # swift test
 make format   # swift format, in place
-make check    # lint, dash check, tests, release build, bundle budget
+make ios      # the protocol, built for iOS
+make check    # lint, dash check, tests, iOS build, release build, bundle budget
 make bench    # idle memory against its budget
 make launch   # cold launch time against its budget
 make ghostty  # rebuild libghostty, only after a submodule bump
