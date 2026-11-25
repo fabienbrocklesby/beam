@@ -52,6 +52,15 @@ struct DaemonTests {
             viewer.send(try DaemonFrame(.view, encoding: request))
             return viewer
         }
+
+        /// A client that says `requests` and has hung up before beamd reads
+        /// the first of them.
+        func say(_ requests: [ControlRequest]) throws {
+            let socket = try DaemonSocket.connect(to: path)
+            defer { close(socket) }
+            let bytes = try requests.flatMap { try DaemonFrame(.control, encoding: $0).bytes }
+            #expect(bytes.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) } == bytes.count)
+        }
     }
 
     /// Runs `body` against a beamd of its own, then ends its sessions and
@@ -59,6 +68,9 @@ struct DaemonTests {
     private func withDaemon(_ body: (Beamd) async throws -> Void) async throws {
         let shell = try TestShell()
         defer { shell.remove() }
+        // As beamd's entry point does. A connection whose peer has already
+        // gone cannot be told to keep the signal to itself.
+        signal(SIGPIPE, SIG_IGN)
         let path = shell.home.appending(path: "s").path
         let daemon = Daemon(listener: try DaemonSocket.listen(at: path))
         let idle = Changes()
@@ -164,6 +176,19 @@ struct DaemonTests {
             pane.type("exit\n")
             await pane.wait(for: "its session to end") { pane.isClosed }
             await beamd.idle.wait(for: "beamd to have nothing left") { beamd.idle.count > 0 }
+        }
+    }
+
+    // Beam says "end every session" and quits in the same breath. Whatever
+    // beamd could not then tell it, an answer or a report passed on, is no
+    // reason to drop what it said before it went.
+    @Test func whatAClientSaidBeforeItLeftIsStillDone() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            // The answer to the first request has nobody to go to.
+            try beamd.say([.list, .end(pane: id)])
+            await pane.wait(for: "its session to end") { pane.isClosed }
         }
     }
 

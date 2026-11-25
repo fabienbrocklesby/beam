@@ -44,9 +44,11 @@ final class Connection {
         set { writer.onDrain = newValue }
     }
 
+    /// Sends `bytes`, or drops them once the peer takes no more. That does
+    /// not close the connection: what the peer said before it went is still
+    /// to be read, and the end of that closes it.
     func send(_ bytes: [UInt8]) {
         writer.write(bytes)
-        if writer.failed { close() }
     }
 
     /// Stops reading until `resumeReading`, so the peer is held back.
