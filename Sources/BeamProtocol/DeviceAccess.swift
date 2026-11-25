@@ -5,11 +5,12 @@ import Foundation
 ///
 /// A hello is judged twice, because a hello proves which key sealed it and
 /// not that the key's holder is there now: it can be a copy of an old one
-/// (see `NoiseHandshake`). `admit` judges it as it arrives and decides only
-/// whether the host answers. `confirm` judges it again once the first
-/// message on its channel has opened, which a copy's sender can never bring
-/// about, and only then does anything the hello asked for happen: the code
-/// is spent, the device is added, renamed, or marked as seen.
+/// (see `NoiseHandshake`). `admit` judges it as it arrives, decides only
+/// whether the host answers, and changes nothing. `confirm` judges it again
+/// once the first message on its channel has opened, which a copy's sender
+/// can never bring about, and only then does anything the hello asked for
+/// happen: the code is spent, the device is added, renamed, or marked as
+/// seen.
 ///
 /// So a copy of a pairing hello is answered and pairs nobody, the code stays
 /// good for the device it was shown to, and between the two judgements
@@ -59,13 +60,13 @@ public struct DeviceAccess: Sendable {
 
     /// Whether to answer `hello`, which proved `key`. A device the host has
     /// paired with is answered whatever else it says. Any other must say the
-    /// code on show, and a wrong one is a guess counted against it.
-    public mutating func admit(
+    /// code on show.
+    public func admit(
         _ hello: ClientHello, from key: NoiseHandshake.PublicKey, now: Date
     ) throws(Refusal) -> Admission {
         if devices[key] == nil {
             guard let code = hello.code else { throw .unpaired }
-            guard invitation?.take(code, now: now) == true else { throw .code }
+            guard invitation?.isMet(by: code, now: now) == true else { throw .code }
         }
         return Admission(key: key, hello: hello)
     }

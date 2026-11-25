@@ -95,7 +95,7 @@ struct DeviceAccessTests {
             }
         }
         #expect(access.devices.all.isEmpty)
-        #expect(access.invitation?.guessesLeft == PairingInvitation.guesses)
+        #expect(access.invitation?.isMet(by: code, now: start) == true)
 
         // The device itself, the same hello and all, still pairs.
         var server = NoiseHandshake.responder(key: host, prologue: prologue)
@@ -111,7 +111,7 @@ struct DeviceAccessTests {
     // The same copy, sent once the device has paired: it is a paired
     // device's hello now, and is answered. Nothing else follows from it.
     @Test func aCopyOfAPairedDevicesHelloLeavesItsRecordAlone() throws {
-        var access = try hostPaired(with: phone, as: "Phone")
+        let access = try hostPaired(with: phone, as: "Phone")
         let record = try #require(access.devices[phone.publicKey])
         _ = try access.admit(hello(nil, "Somebody else's"), from: phone.publicKey, now: after(3600))
         #expect(access.devices[phone.publicKey] == record)
@@ -150,7 +150,7 @@ struct DeviceAccessTests {
     }
 
     @Test func aStrangerIsRefused() throws {
-        var access = try hostPaired(with: phone, as: "Phone")
+        let access = try hostPaired(with: phone, as: "Phone")
         #expect(throws: DeviceAccess.Refusal.unpaired) { try access.admit(hello(), from: tablet.publicKey, now: start) }
         #expect(throws: DeviceAccess.Refusal.unpaired) {
             try access.admit(hello(nil, "Phone"), from: tablet.publicKey, now: start)
@@ -162,20 +162,27 @@ struct DeviceAccessTests {
         #expect(access.devices.all.count == 1)
     }
 
-    @Test func aWrongCodeIsRefusedAndTheLastOneAllowedEndsTheCode() throws {
+    // Whoever knows a host's key can say wrong codes all day: a device that
+    // was revoked, or whoever photographed an old QR. Nobody guesses 128
+    // bits that way, and they must not be able to close the invitation on
+    // the device it is shown to, at its hello or before its channel opens.
+    @Test func noNumberOfWrongCodesClosesAnInvitation() throws {
         var access = DeviceAccess()
         let code = access.invite(now: start).code
         let miss = try miss(of: code)
-        for left in (0..<PairingInvitation.guesses).reversed() {
+        for _ in 0..<100 {
             #expect(throws: DeviceAccess.Refusal.code) {
                 try access.admit(hello(miss), from: tablet.publicKey, now: start)
             }
-            #expect(access.invitation?.guessesLeft == left)
         }
-        #expect(throws: DeviceAccess.Refusal.code) {
-            try access.admit(hello(code), from: phone.publicKey, now: start)
+        let admission = try access.admit(hello(code, "Phone"), from: phone.publicKey, now: start)
+        for _ in 0..<100 {
+            #expect(throws: DeviceAccess.Refusal.code) {
+                try access.admit(hello(miss), from: tablet.publicKey, now: start)
+            }
         }
-        #expect(access.devices.all.isEmpty)
+        #expect(try access.confirm(admission, now: start).name == DeviceName("Phone"))
+        #expect(access.devices.all.count == 1)
     }
 
     @Test func aCodeThatRanOutBeforeTheChannelOpenedPairsNobody() throws {
@@ -254,8 +261,8 @@ struct DeviceAccessTests {
     }
 
     // A paired device has nothing to gain from a code, so one it gets
-    // wrong is not a guess, and cannot be used to close an invitation.
-    @Test func aPairedDevicesWrongCodeIsNoGuess() throws {
+    // wrong changes nothing: it is let in, and the code on show stays good.
+    @Test func aPairedDevicesWrongCodeChangesNothing() throws {
         var access = try hostPaired(with: phone, as: "Phone")
         let code = access.invite(now: after(60)).code
         let miss = try miss(of: code)
@@ -263,7 +270,6 @@ struct DeviceAccessTests {
             let admission = try access.admit(hello(miss), from: phone.publicKey, now: after(61))
             _ = try access.confirm(admission, now: after(61))
         }
-        #expect(access.invitation?.guessesLeft == PairingInvitation.guesses)
         #expect(access.invitation?.isMet(by: code, now: after(61)) == true)
     }
 
@@ -284,7 +290,7 @@ struct DeviceAccessTests {
 
     @Test func aHostStartsWithTheDevicesItWroteDown() throws {
         let known = try hostPaired(with: phone, as: "Phone").devices
-        var access = DeviceAccess(devices: known)
+        let access = DeviceAccess(devices: known)
         #expect(access.invitation == nil)
         #expect(access.devices == known)
         _ = try access.admit(hello(), from: phone.publicKey, now: after(60))
