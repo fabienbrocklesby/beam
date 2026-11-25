@@ -158,9 +158,17 @@ struct NoiseHandshakeTests {
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.read(hello) }
     }
 
+    // Two copies of one channel would each seal its first message with the
+    // same key and count, which gives both away.
+    @Test func theChannelIsHandedOverOnce() throws {
+        var phone = try handshake().phone
+        _ = try phone.channel()
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.channel() }
+    }
+
     @Test func noTwoHandshakesBetweenTheSameEndsAreAlike() throws {
-        let first = try handshake()
-        let second = try handshake()
+        var first = try handshake()
+        var second = try handshake()
         #expect(first.hello != second.hello)
         #expect(first.reply != second.reply)
         #expect(try first.phone.channel().hash != second.phone.channel().hash)

@@ -28,7 +28,8 @@ public struct NoiseHandshake {
         /// A payload with no room left for it in one message.
         case tooLong
         /// Asked to write, read or hand over the channel out of turn, or
-        /// after a message was refused: a handshake that failed is over.
+        /// after a message was refused: a handshake that failed is over. So
+        /// is one that has handed over its channel.
         case outOfTurn
     }
 
@@ -44,7 +45,7 @@ public struct NoiseHandshake {
     }
 
     private enum Step {
-        case hello, reply, done, failed
+        case hello, reply, done, over, failed
     }
 
     private static let keySize = 32
@@ -118,9 +119,11 @@ public struct NoiseHandshake {
         return payload
     }
 
-    /// The channel, once both messages have passed.
-    public func channel() throws(Failure) -> Channel {
+    /// The channel, once both messages have passed, and once only: a second
+    /// would seal its messages with the keys and counts of the first.
+    public mutating func channel() throws(Failure) -> Channel {
         guard step == .done, let peer else { throw .outOfTurn }
+        step = .over
         let (first, second) = state.split()
         return Channel(
             sending: isInitiator ? first : second, receiving: isInitiator ? second : first, peer: peer,
