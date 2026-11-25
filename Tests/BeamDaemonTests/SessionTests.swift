@@ -484,6 +484,44 @@ struct SessionTests {
             #expect(viewer.events.last == .ended)
         }
     }
+
+    // A key pressed in a held pane asks for the size back, and can be
+    // pressed while its terminal is still taking the last of the output.
+    // The session is over by then: there is no shell left to resize, and
+    // nothing follows what a client is sent last.
+    @Test func aClaimForThePaneOnceTheShellHasExitedDoesNothing() async throws {
+        try await withSession { session, _ in
+            let pane = try await pane(of: session)
+            let observer = try await viewer(of: session, observes: true)
+            let viewer = try await viewer(of: session)
+            // More than a socket holds, still to be taken by the pane when
+            // it is held and by the viewer when the shell exits, so the end
+            // waits for both.
+            pane.pause()
+            pane.type("head -c 300000 /dev/zero | tr '\\0' x; echo; echo fi''lled\n")
+            await viewer.wait(for: "the pane's output") { viewer.viewed.contains("filled\r\n") }
+            viewer.send(DaemonFrame(.claim))
+            await viewer.wait(for: "the size to be the viewer's") {
+                viewer.events.contains(.resized(phone, isOwner: true))
+            }
+            viewer.pause()
+            viewer.type("head -c 300000 /dev/zero | tr '\\0' y; echo; echo la''st; exit\n")
+            await observer.wait(for: "the shell to exit") { observer.isClosed }
+            #expect(observer.events.last == .ended)
+
+            session.claimForPane()
+            #expect(session.size == phone)
+            #expect(session.sizeOwner == .viewer)
+            pane.resume()
+            viewer.resume()
+            await pane.wait(for: "to be let go") { pane.isClosed }
+            await viewer.wait(for: "to be let go") { viewer.isClosed }
+            #expect(pane.text.hasSuffix("filled\r\n"))
+            #expect(pane.received.ranges(of: ReplaySequence.reset).count == 1)
+            #expect(viewer.viewed.hasSuffix("last\r\n"))
+            #expect(viewer.events.last == .ended)
+        }
+    }
 }
 
 extension [UInt8] {

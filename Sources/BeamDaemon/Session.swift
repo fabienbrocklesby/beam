@@ -153,9 +153,11 @@ final class Session {
     }
 
     /// Gives the pane's own terminal the size back, which Beam asks for when
-    /// a key is pressed in a pane that is held.
+    /// a key is pressed in a pane that is held. Not once the shell has
+    /// exited: a client may still be taking the last of the output, and
+    /// nothing follows that.
     func claimForPane() {
-        guard let surface else { return }
+        guard !ended, let surface else { return }
         apply(ownership.claim(ObjectIdentifier(surface)))
     }
 
