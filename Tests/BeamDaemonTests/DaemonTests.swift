@@ -45,6 +45,13 @@ struct DaemonTests {
         func report(_ report: AgentReport) throws {
             try DaemonSocket.send(try DaemonFrame(.report, encoding: report), to: path)
         }
+
+        /// A viewer, as it opens its connection.
+        func viewer(_ request: ViewRequest) throws -> Peer {
+            let viewer = try Peer(connectingTo: path)
+            viewer.send(try DaemonFrame(.view, encoding: request))
+            return viewer
+        }
     }
 
     /// Runs `body` against a beamd of its own, then ends its sessions and
@@ -170,6 +177,290 @@ struct DaemonTests {
             let typist = try Peer(connectingTo: beamd.path)
             typist.type("ls\n")
             await typist.wait(for: "to be closed") { typist.isClosed }
+        }
+    }
+
+    // MARK: Many clients
+
+    @Test func itsAnswerNamesWhatItTakesBeyondTheFirstRequests() async throws {
+        try await withDaemon { beamd in
+            let beam = try beamd.control()
+            await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
+            #expect(beam.controlEvents.first == .sessions([], supports: [.watch, .create, .claim, .colors, .view]))
+        }
+    }
+
+    // Beam and a phone each hold one, and neither replaces the other.
+    @Test func everyControlConnectionIsServedAtOnce() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let beam = try beamd.control()
+            let remote = try beamd.control()
+            await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
+            await remote.wait(for: "beamd's answer") { sessions(in: remote) != nil }
+
+            let report = AgentReport(pane: id, agent: .claude, event: .working)
+            try beamd.report(report)
+            await beam.wait(for: "the report") { beam.controlEvents.contains(.report(report)) }
+            await remote.wait(for: "the report") { remote.controlEvents.contains(.report(report)) }
+
+            beam.close()
+            try remote.send(.list)
+            await remote.wait(for: "beamd's second answer") { sessions(in: remote, answer: 1) != nil }
+            #expect(!pane.isClosed)
+        }
+    }
+
+    @Test func aSessionIsListedWithItsFolderItsSizeAndWhoseSizeItIs() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let beam = try beamd.control()
+            await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
+            let listed = ControlEvent.Session(
+                pane: id, reports: [], folder: beamd.shell.home.path, size: mac, sizeOwner: .pane)
+            #expect(sessions(in: beam) == [listed])
+            #expect(!pane.isClosed)
+        }
+    }
+
+    // An older Beam hangs up on an event it cannot read, so only a
+    // connection that asked hears a session start, change and end.
+    @Test func aConnectionThatWatchesHearsSessionsStartChangeAndEnd() async throws {
+        try await withDaemon { beamd in
+            let watcher = try beamd.control()
+            try watcher.send(.watch)
+            let older = try beamd.control()
+            await older.wait(for: "beamd's answer") { sessions(in: older) != nil }
+
+            let id = Pane.ID()
+            let home = beamd.shell.home.path
+            let pane = try await beamd.pane(id, size: mac)
+            let started = ControlEvent.Session(pane: id, reports: [], folder: home, size: mac, sizeOwner: .pane)
+            guard
+                await watcher.wait(
+                    for: "the session to start",
+                    until: {
+                        watcher.controlEvents.contains(.started(started))
+                    })
+            else { return }
+
+            let viewer = try beamd.viewer(ViewRequest(pane: id, size: phone))
+            viewer.send(DaemonFrame(.claim))
+            let claimed = ControlEvent.Session(pane: id, reports: [], folder: home, size: phone, sizeOwner: .viewer)
+            guard
+                await watcher.wait(
+                    for: "the size to change hands",
+                    until: {
+                        watcher.controlEvents.contains(.changed(claimed))
+                    })
+            else { return }
+
+            viewer.type("exit\n")
+            await watcher.wait(for: "the session to end") { watcher.controlEvents.last == .ended(pane: id) }
+            await pane.wait(for: "its session to end") { pane.isClosed }
+            #expect(older.controlEvents.count == 1)
+            #expect(!older.isClosed)
+        }
+    }
+
+    // What a phone does to start an agent on the Mac: nobody is attached, and
+    // what the pane would have typed is typed as the shell starts.
+    @Test func createStartsASessionWithNobodyAttached() async throws {
+        try await withDaemon { beamd in
+            let remote = try beamd.control()
+            try remote.send(.watch)
+            let id = Pane.ID()
+            let home = beamd.shell.home.path
+            let create = ControlRequest.Create(
+                pane: id, folder: home, environment: beamd.shell.environment, size: phone,
+                initialInput: "echo cre''ated\n", agent: .claude)
+            try remote.send(.create(create))
+            let made = ControlEvent.Session(
+                pane: id, reports: [], folder: home, agent: .claude, size: phone, madeRemotely: true)
+            guard
+                await remote.wait(
+                    for: "the session to start",
+                    until: {
+                        remote.controlEvents.contains(.started(made))
+                    })
+            else { return }
+
+            let viewer = try beamd.viewer(ViewRequest(pane: id, size: phone))
+            await viewer.wait(for: "what was typed as it started to have run") { viewer.viewed.contains("created") }
+            #expect(viewer.events.first == .resized(phone, isOwner: true))
+        }
+    }
+
+    // A phone that asks twice, after a dropped connection, gets one session.
+    @Test func creatingASessionThatAlreadyRunsChangesNothing() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let beam = try beamd.control()
+            try beam.send(
+                .create(ControlRequest.Create(pane: id, folder: "/", environment: beamd.shell.environment, size: phone))
+            )
+            try beam.send(.list)
+            guard await beam.wait(for: "beamd's second answer", until: { sessions(in: beam, answer: 1) != nil })
+            else { return }
+            let listed = ControlEvent.Session(
+                pane: id, reports: [], folder: beamd.shell.home.path, size: mac, sizeOwner: .pane)
+            #expect(sessions(in: beam, answer: 1) == [listed])
+            #expect(!pane.isClosed)
+        }
+    }
+
+    // What Beam sends for a key pressed in a pane that is held.
+    @Test func claimGivesAHeldPaneTheSizeBack() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let viewer = try beamd.viewer(ViewRequest(pane: id, size: phone))
+            viewer.send(DaemonFrame(.claim))
+            guard
+                await viewer.wait(
+                    for: "the size to be the viewer's",
+                    until: {
+                        viewer.events.contains(.resized(phone, isOwner: true))
+                    })
+            else { return }
+
+            let sent = pane.received.count
+            let beam = try beamd.control()
+            try beam.send(.claim(pane: id))
+            await viewer.wait(for: "the size to be the pane's") { viewer.events.last == .resized(mac, isOwner: false) }
+            await pane.wait(for: "the screen again") { pane.received.count > sent }
+            #expect(pane.received[sent...].starts(with: ReplaySequence.reset))
+        }
+    }
+
+    @Test func aViewAttachesToTheSessionOfItsPane() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let viewer = try beamd.viewer(ViewRequest(pane: id, size: phone))
+            guard await viewer.wait(for: "the session's screen", until: { viewer.viewed.contains("ready") })
+            else { return }
+            #expect(viewer.events.first == .resized(mac, isOwner: false))
+            pane.type("echo $((6 * 7))\n")
+            await viewer.wait(for: "the pane's output") { viewer.viewed.contains("42\r\n") }
+        }
+    }
+
+    // A view never starts a session: there is nothing to come back to.
+    @Test func aViewOfAPaneWithNoSessionIsToldItHasEnded() async throws {
+        try await withDaemon { beamd in
+            let viewer = try beamd.viewer(ViewRequest(pane: Pane.ID(), size: phone))
+            await viewer.wait(for: "to be let go") { viewer.isClosed }
+            #expect(viewer.events == [.ended])
+            let beam = try beamd.control()
+            await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
+            #expect(sessions(in: beam) == [])
+        }
+    }
+
+    /// A connection that watches, and a pane whose session it has heard start.
+    private func watched(_ beamd: Beamd, _ id: Pane.ID) async throws -> (watcher: Peer, pane: Peer)? {
+        let watcher = try beamd.control()
+        try watcher.send(.watch)
+        let pane = try await beamd.pane(id, size: mac)
+        let started = ControlEvent.Session(
+            pane: id, reports: [], folder: beamd.shell.home.path, size: mac, sizeOwner: .pane)
+        guard
+            await watcher.wait(
+                for: "the session to start",
+                until: {
+                    watcher.controlEvents.contains(.started(started))
+                })
+        else { return nil }
+        return (watcher, pane)
+    }
+
+    // An agent animates its title many times a second, and a title is not
+    // worth an event each: what is announced is where it came to rest.
+    @Test func aTitleSetSeveralTimesAtOnceIsAnnouncedOnce() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            guard let (watcher, pane) = try await watched(beamd, id) else { return }
+            pane.type("printf '\\033]2;one\\033\\\\\\033]2;two\\033\\\\\\033]2;three\\033\\\\'\n")
+            let titled = ControlEvent.Session(
+                pane: id, reports: [], folder: beamd.shell.home.path, title: "three", size: mac, sizeOwner: .pane)
+            guard await watcher.wait(for: "the title", until: { watcher.controlEvents.contains(.changed(titled)) })
+            else { return }
+            let titles = watcher.controlEvents.compactMap { event -> String? in
+                guard case .changed(let session) = event else { return nil }
+                return session.title
+            }
+            #expect(titles == ["three"])
+        }
+    }
+
+    // A shell sets its title at every prompt, mostly to what it already is,
+    // and what an agent reports is passed on as it comes. Neither is news of
+    // the session.
+    @Test func aTitleSetToWhatItAlreadyIsIsNotAnnouncedAgain() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            guard let (watcher, pane) = try await watched(beamd, id) else { return }
+            let titles = {
+                watcher.controlEvents.compactMap { event -> String? in
+                    guard case .changed(let session) = event else { return nil }
+                    return session.title
+                }
+            }
+            pane.type("printf '\\033]2;one\\033\\\\'\n")
+            guard await watcher.wait(for: "the title", until: { titles() == ["one"] }) else { return }
+            let report = AgentReport(pane: id, agent: .claude, event: .working)
+            try beamd.report(report)
+            guard await watcher.wait(for: "the report", until: { watcher.controlEvents.contains(.report(report)) })
+            else { return }
+
+            pane.type("printf '\\033]2;one\\033\\\\'; echo ag''ain\n")
+            await pane.wait(for: "the title to have been set again") { pane.text.contains("again\r\n") }
+            pane.type("printf '\\033]2;two\\033\\\\'\n")
+            await watcher.wait(for: "the next title") { titles().last == "two" }
+            #expect(titles() == ["one", "two"])
+        }
+    }
+
+    // As the bundled zsh integration reports it, each time the shell moves.
+    @Test func aFolderTheShellReportsIsAnnounced() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            guard let (watcher, pane) = try await watched(beamd, id) else { return }
+            pane.type("printf '\\033]7;kitty-shell-cwd://%s/usr/share\\a' \"$(hostname)\"\n")
+            let moved = ControlEvent.Session(pane: id, reports: [], folder: "/usr/share", size: mac, sizeOwner: .pane)
+            await watcher.wait(for: "the folder") { watcher.controlEvents.contains(.changed(moved)) }
+        }
+    }
+
+    // An agent asks its terminal's background to pick light or dark. With
+    // Beam quit no pane's terminal is there to say, so beamd's answers with
+    // the theme Beam gave it.
+    @Test func beamsColoursAnswerForASessionWhoseBeamHasQuit() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let beam = try beamd.control()
+            let colors = TerminalColors(
+                foreground: ReplaySequence.Color(red: 0xd0, green: 0xd1, blue: 0xd2),
+                background: ReplaySequence.Color(red: 0x1a, green: 0x1b, blue: 0x26))
+            try beam.send(.colors(colors))
+            try beam.send(.list)
+            guard await beam.wait(for: "beamd's second answer", until: { sessions(in: beam, answer: 1) != nil })
+            else { return }
+            pane.close()
+            beam.close()
+
+            // A viewer with no colours of its own to give.
+            let viewer = try beamd.viewer(ViewRequest(pane: id, size: phone))
+            guard await viewer.wait(for: "the session's screen", until: { viewer.viewed.contains("ready") })
+            else { return }
+            viewer.type("ask '\\033]11;?\\033\\\\' '\\'\n")
+            await viewer.wait(for: "an answer") { viewer.viewed.contains("heard:") }
+            #expect(viewer.viewed.contains("heard:]11;rgb:1a1a/1b1b/2626"))
         }
     }
 }

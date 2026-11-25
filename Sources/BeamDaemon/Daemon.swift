@@ -4,15 +4,41 @@ import Dispatch
 import os
 
 /// Accepts connections on beamd's socket and keeps every session, by pane,
-/// with what its agent last reported.
+/// with what its agent last reported. Any number of control connections are
+/// served at once: Beam's, and one for each remote client.
 final class Daemon {
+    /// What this beamd takes beyond the first three requests, which it names
+    /// in each `sessions` answer.
+    private static let features: Set<ControlRequest.Feature> = [.watch, .create, .claim, .colors, .view]
+
+    /// A session, and what only beamd knows of it.
+    private struct Running {
+        let session: Session
+        /// The agent a `create` request made it to run.
+        var agent: Agent?
+        /// Whether a `create` request made it, rather than a pane.
+        var madeRemotely = false
+        /// How the connections that watch were last told it is listed. Nil
+        /// until they have been told it started.
+        var announced: ControlEvent.Session?
+    }
+
+    /// A control connection: Beam's, or a remote client's.
+    private struct Control {
+        let connection: Connection
+        /// Whether it asked to hear sessions start, change and end.
+        var watches = false
+    }
+
     private let listener: any DispatchSourceRead
-    private var sessions: [Pane.ID: Session] = [:]
+    private var sessions: [Pane.ID: Running] = [:]
     /// Connections that have not yet said what they are for, by descriptor.
     private var connections: [Int32: Connection] = [:]
-    /// Beam's control connection, while Beam runs.
-    private var control: Connection?
+    private var controls: [ObjectIdentifier: Control] = [:]
     private var reports = AgentReports()
+    /// The colours of Beam's theme, once Beam has given them, for every
+    /// session's pane.
+    private var colors: TerminalColors?
     /// Each time no session runs and nobody is connected: beamd has nothing
     /// left to keep, and what it does then is its owner's to say.
     var onIdle: (() -> Void)?
@@ -61,14 +87,16 @@ final class Daemon {
         case .report:
             record(frame)
             connection.close()
-        case .input, .resize, .view, .claim, .output, .resized, .ended:
-            // A view is named in no answer yet, so nothing that keeps to
-            // the protocol opens one.
+        case .view:
+            view(connection, with: frame)
+        case .input, .resize, .claim, .output, .resized, .ended:
             Logger.daemon.error(
                 "closing a connection that opened with \(String(describing: frame.kind), privacy: .public)")
             connection.close()
         }
     }
+
+    // MARK: Sessions
 
     /// Attaches a pane to its session, starting the session if it has none.
     private func attach(_ connection: Connection, with frame: DaemonFrame) {
@@ -77,44 +105,125 @@ final class Daemon {
             connection.close()
             return
         }
-        let session: Session
-        if let existing = sessions[request.pane] {
-            session = existing
-        } else {
-            do {
-                session = try Session(
-                    pane: request.pane, size: request.size, environment: request.environment,
-                    directory: request.workingDirectory)
-            } catch {
-                Logger.daemon.error(
-                    "could not start a session for \(request.pane, privacy: .public): \(String(describing: error), privacy: .public)"
-                )
-                connection.close()
-                return
-            }
-            sessions[request.pane] = session
-            session.onEnd = { [weak self] in
-                self?.sessions[request.pane] = nil
-                self?.reports.forget(request.pane)
-                self?.checkIdle()
-            }
+        if let running = sessions[request.pane] {
+            running.session.attach(connection, size: request.size)
+            return
         }
+        guard
+            let session = start(
+                request.pane, size: request.size, environment: request.environment,
+                directory: request.workingDirectory)
+        else {
+            connection.close()
+            return
+        }
+        // Ahead of the announcement, so the session starts as its pane's.
         session.attach(connection, size: request.size)
+        announceStart(of: request.pane)
     }
 
-    /// Takes `connection` as Beam's, answering its requests and passing on
-    /// reports as they arrive. A newer Beam takes over from an older one.
+    /// Attaches a viewer to its pane's session. A view never starts one:
+    /// there would be nothing to come back to, so the viewer is told the
+    /// session has ended and is let go.
+    private func view(_ connection: Connection, with frame: DaemonFrame) {
+        guard let request = try? frame.decode(ViewRequest.self) else {
+            Logger.daemon.error("closing a connection that sent a malformed view request")
+            connection.close()
+            return
+        }
+        guard let running = sessions[request.pane] else {
+            connection.send(ViewEvent.ended.frame.bytes)
+            connection.closeAfterSending()
+            return
+        }
+        running.session.attach(connection, viewing: request)
+    }
+
+    /// Starts a session with nobody attached, for a client with no pane to
+    /// start it from. A pane that has a session keeps it: a client that asks
+    /// again, after its connection dropped, gets the one it made.
+    private func create(_ request: ControlRequest.Create) {
+        guard sessions[request.pane] == nil,
+            let session = start(
+                request.pane, size: request.size, environment: request.environment, directory: request.folder)
+        else { return }
+        sessions[request.pane]?.agent = request.agent
+        sessions[request.pane]?.madeRemotely = true
+        if let input = request.initialInput { session.type(input) }
+        announceStart(of: request.pane)
+    }
+
+    /// Starts `pane`'s session and keeps it until its shell exits. Nil when
+    /// the shell could not be started.
+    private func start(_ pane: Pane.ID, size: WindowSize, environment: [String], directory: String) -> Session? {
+        let session: Session
+        do {
+            session = try Session(pane: pane, size: size, environment: environment, directory: directory)
+        } catch {
+            Logger.daemon.error(
+                "could not start a session for \(pane, privacy: .public): \(String(describing: error), privacy: .public)"
+            )
+            return nil
+        }
+        session.paneColors = colors
+        // A turn of the main queue later: a session says so from inside what
+        // changed it, and a burst of changes, an agent animating its title,
+        // is then announced once, as where it came to rest.
+        session.onChange = { [weak self] in
+            DispatchQueue.main.async { self?.announceChange(of: pane) }
+        }
+        session.onEnd = { [weak self] in
+            guard let self else { return }
+            sessions[pane] = nil
+            reports.forget(pane)
+            send(.ended(pane: pane), to: watchers)
+            checkIdle()
+        }
+        sessions[pane] = Running(session: session)
+        return session
+    }
+
+    /// A session as `list` and the connections that watch are given it.
+    private func listing(_ pane: Pane.ID, _ running: Running) -> ControlEvent.Session {
+        let session = running.session
+        return ControlEvent.Session(
+            pane: pane, reports: reports.latest(for: pane), folder: session.folder, title: session.title,
+            agent: running.agent, size: session.size, sizeOwner: session.sizeOwner,
+            madeRemotely: running.madeRemotely ? true : nil)
+    }
+
+    private func announceStart(of pane: Pane.ID) {
+        guard let running = sessions[pane] else { return }
+        let listed = listing(pane, running)
+        sessions[pane]?.announced = listed
+        send(.started(listed), to: watchers)
+    }
+
+    /// Tells the connections that watch how `pane`'s session is listed now,
+    /// unless that is what they were last told.
+    private func announceChange(of pane: Pane.ID) {
+        // Before its start is announced, a change is part of the start.
+        guard let running = sessions[pane], let announced = running.announced else { return }
+        let listed = listing(pane, running)
+        guard listed != announced else { return }
+        sessions[pane]?.announced = listed
+        send(.changed(listed), to: watchers)
+    }
+
+    // MARK: Control connections
+
+    /// Takes `connection` as a control connection, answering its requests
+    /// and passing on reports as they arrive, whatever others are open.
     private func serve(_ connection: Connection, opening frame: DaemonFrame) {
-        control?.close()
-        control = connection
+        let id = ObjectIdentifier(connection)
+        controls[id] = Control(connection: connection)
         connection.onFrame = { [weak self, weak connection] frame in
             guard let self, let connection else { return }
             receive(frame, from: connection)
         }
-        connection.onClose = { [weak self, weak connection] in
-            guard let self, control === connection else { return }
-            control = nil
-            checkIdle()
+        connection.onClose = { [weak self] in
+            self?.controls[id] = nil
+            self?.checkIdle()
         }
         receive(frame, from: connection)
     }
@@ -127,22 +236,27 @@ final class Daemon {
         }
         switch request {
         case .list:
-            let live = sessions.keys.map { ControlEvent.Session(pane: $0, reports: reports.latest(for: $0)) }
-            send(.sessions(live), to: connection)
+            let live = sessions.map { listing($0.key, $0.value) }
+            send(.sessions(live, supports: Self.features), to: [connection])
         case .end(let pane):
-            sessions[pane]?.hangUp()
+            sessions[pane]?.session.hangUp()
         case .endAll:
-            for session in sessions.values { session.hangUp() }
-        case .watch, .create, .claim, .colors:
-            // Named in no answer yet, so nothing that keeps to the protocol
-            // sends them.
-            Logger.daemon.error("closing a control connection that sent a request beamd did not name")
-            connection.close()
+            for running in sessions.values { running.session.hangUp() }
+        case .watch:
+            controls[ObjectIdentifier(connection)]?.watches = true
+        case .create(let request):
+            create(request)
+        case .claim(let pane):
+            sessions[pane]?.session.claimForPane()
+        case .colors(let colors):
+            self.colors = colors
+            for running in sessions.values { running.session.paneColors = colors }
         }
     }
 
-    /// Keeps a report from a live session's agent and passes it on to Beam.
-    /// A report for any other pane comes from one that has gone.
+    /// Keeps a report from a live session's agent and passes it on to every
+    /// control connection. A report for any other pane comes from one that
+    /// has gone.
     private func record(_ frame: DaemonFrame) {
         guard let report = try? frame.decode(AgentReport.self) else {
             Logger.daemon.error("dropping a report that is not one")
@@ -150,19 +264,29 @@ final class Daemon {
         }
         guard sessions[report.pane] != nil else { return }
         reports.record(report)
-        if let control { send(.report(report), to: control) }
+        // Passed on below, so it is no news of the session after that.
+        sessions[report.pane]?.announced?.reports = reports.latest(for: report.pane)
+        send(.report(report), to: controls.values.map(\.connection))
     }
 
-    private func send(_ event: ControlEvent, to connection: Connection) {
+    /// The connections that asked to hear sessions start, change and end.
+    /// An older Beam hangs up on an event it cannot read, so no other is
+    /// sent one.
+    private var watchers: [Connection] {
+        controls.values.filter(\.watches).map(\.connection)
+    }
+
+    private func send(_ event: ControlEvent, to connections: [Connection]) {
         do {
-            connection.send(try DaemonFrame(.control, encoding: event).bytes)
+            let bytes = try DaemonFrame(.control, encoding: event).bytes
+            for connection in connections { connection.send(bytes) }
         } catch {
             Logger.daemon.error("could not encode an event: \(String(describing: error), privacy: .public)")
         }
     }
 
     private func checkIdle() {
-        guard sessions.isEmpty, connections.isEmpty, control == nil else { return }
+        guard sessions.isEmpty, connections.isEmpty, controls.isEmpty else { return }
         onIdle?()
     }
 }
