@@ -26,6 +26,8 @@ public struct NoiseCipher: Sendable {
 
     private let key: SymmetricKey
     private var count: UInt64
+    /// Set by the first message that does not open.
+    private var isOver = false
 
     init(key: [UInt8], count: UInt64 = 0) {
         self.key = SymmetricKey(data: key)
@@ -47,20 +49,25 @@ public struct NoiseCipher: Sendable {
         return Array(box.ciphertext) + Array(box.tag)
     }
 
-    /// What `message` was sealed from. A message that is refused is not
-    /// counted, so the one that belongs here still opens.
+    /// What `message` was sealed from. After one that is refused nothing
+    /// more opens: what follows it on the stream cannot be trusted either.
     public mutating func open(_ message: [UInt8], authenticating data: [UInt8] = []) throws(Failure) -> [UInt8] {
-        guard (Self.tagSize...Self.maximumMessage).contains(message.count) else { throw .refused }
+        guard !isOver else { throw .refused }
         guard count < .max else { throw .exhausted }
-        let end = message.count - Self.tagSize
-        let plaintext: Data
-        do {
-            let box = try ChaChaPoly.SealedBox(nonce: nonce(), ciphertext: message[..<end], tag: message[end...])
-            plaintext = try ChaChaPoly.open(box, using: key, authenticating: data)
-        } catch {
+        guard let plaintext = plaintext(of: message, authenticating: data) else {
+            isOver = true
             throw .refused
         }
         count += 1
+        return plaintext
+    }
+
+    private func plaintext(of message: [UInt8], authenticating data: [UInt8]) -> [UInt8]? {
+        guard (Self.tagSize...Self.maximumMessage).contains(message.count) else { return nil }
+        let end = message.count - Self.tagSize
+        guard let box = try? ChaChaPoly.SealedBox(nonce: nonce(), ciphertext: message[..<end], tag: message[end...]),
+            let plaintext = try? ChaChaPoly.open(box, using: key, authenticating: data)
+        else { return nil }
         return Array(plaintext)
     }
 

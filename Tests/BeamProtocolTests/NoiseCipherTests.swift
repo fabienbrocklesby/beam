@@ -21,15 +21,33 @@ struct NoiseCipherTests {
     }
 
     // A recorded message sent again would otherwise be typed again.
-    @Test func aMessageOpensOnceAndOnlyInItsPlace() throws {
+    @Test func aMessageOpensOnce() throws {
         var near = NoiseCipher(key: key)
         var far = NoiseCipher(key: key)
         let first = try near.seal([1])
-        let second = try near.seal([2])
-        #expect(throws: NoiseCipher.Failure.refused) { try far.open(second) }
         #expect(try far.open(first) == [1])
         #expect(throws: NoiseCipher.Failure.refused) { try far.open(first) }
-        #expect(try far.open(second) == [2])
+    }
+
+    @Test func aMessageOpensOnlyInItsPlace() throws {
+        var near = NoiseCipher(key: key)
+        var far = NoiseCipher(key: key)
+        _ = try near.seal([1])
+        let second = try near.seal([2])
+        #expect(throws: NoiseCipher.Failure.refused) { try far.open(second) }
+    }
+
+    // On a stream nothing is lost or moved by accident, so a message that
+    // does not open means the stream is not what it was, and whatever
+    // follows it cannot be trusted either.
+    @Test func aChannelThatRefusedAMessageOpensNoOther() throws {
+        var near = NoiseCipher(key: key)
+        var far = NoiseCipher(key: key)
+        let first = try near.seal([1])
+        var damaged = first
+        damaged[0] ^= 1
+        #expect(throws: NoiseCipher.Failure.refused) { try far.open(damaged) }
+        #expect(throws: NoiseCipher.Failure.refused) { try far.open(first) }
     }
 
     @Test func aMessageDamagedAnywhereIsRefused() throws {
@@ -51,15 +69,16 @@ struct NoiseCipherTests {
 
     @Test func whatIsAuthenticatedWithAMessageMustMatchToOpenIt() throws {
         var near = NoiseCipher(key: key)
-        var far = NoiseCipher(key: key)
         let sealed = try near.seal([1], authenticating: [9])
-        #expect(throws: NoiseCipher.Failure.refused) { try far.open(sealed, authenticating: [8]) }
+        var far = NoiseCipher(key: key)
         #expect(try far.open(sealed, authenticating: [9]) == [1])
+        var other = NoiseCipher(key: key)
+        #expect(throws: NoiseCipher.Failure.refused) { try other.open(sealed, authenticating: [8]) }
     }
 
     @Test func nothingShorterThanATagIsOpened() throws {
-        var far = NoiseCipher(key: key)
         for count in 0..<NoiseCipher.tagSize {
+            var far = NoiseCipher(key: key)
             #expect(throws: NoiseCipher.Failure.refused) { try far.open([UInt8](repeating: 0, count: count)) }
         }
     }
