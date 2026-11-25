@@ -82,7 +82,9 @@ final class Daemon {
             session = existing
         } else {
             do {
-                session = try Session(request)
+                session = try Session(
+                    pane: request.pane, size: request.size, environment: request.environment,
+                    directory: request.workingDirectory)
             } catch {
                 Logger.daemon.error(
                     "could not start a session for \(request.pane, privacy: .public): \(String(describing: error), privacy: .public)"

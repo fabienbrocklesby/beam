@@ -49,18 +49,29 @@ final class Session {
     /// The pane's own terminal, through beam-attach.
     private var surface: Connection?
     private var viewers: [Client: Viewer] = [:]
+    /// Where its shell is: where it last said it was on this machine, else
+    /// where it started.
+    private(set) var folder: String
+    /// The colours of Beam's theme, which its pane is drawn in.
+    var paneColors: TerminalColors? {
+        didSet { takeOwnersColors() }
+    }
     /// Once, after the shell has exited and every client has taken the last
     /// of its output.
     var onEnd: (() -> Void)?
-    /// Each time the size, or who owns it, changes.
+    /// Each time its size, who owns it, its title or its folder may have
+    /// changed. A title or a folder changes while output is being taken, so
+    /// nothing called from here may reach back into the session.
     var onChange: (() -> Void)?
 
-    init(_ request: AttachRequest) throws {
-        pane = request.pane
-        ownership = SizeOwnership(size: request.size)
-        terminal = try VirtualTerminal(size: request.size)
-        pty = try PseudoTerminal.spawn(
-            environment: request.environment, directory: request.workingDirectory, size: request.size)
+    /// Starts a shell for `pane` with exactly `environment`, in `directory`
+    /// (home when that has gone), with nobody attached.
+    init(pane: Pane.ID, size: WindowSize, environment: [String], directory: String) throws {
+        self.pane = pane
+        ownership = SizeOwnership(size: size)
+        terminal = try VirtualTerminal(size: size)
+        pty = try PseudoTerminal.spawn(environment: environment, directory: directory, size: size)
+        folder = pty.directory
         // Closed once both are cancelled, which happens only as the session
         // goes, so the descriptor is never reused while input or a resize can
         // reach it.
@@ -74,6 +85,8 @@ final class Session {
             guard let self, !ownership.hasLiveSurface else { return }
             input.write(answer)
         }
+        terminal.onTitleChange = { [weak self] in self?.onChange?() }
+        terminal.onFolderReport = { [weak self] in self?.takeFolderReport() }
         output.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.readOutput() }
         }
@@ -82,7 +95,7 @@ final class Session {
         }
         output.resume()
         exit.resume()
-        Logger.daemon.info("session \(request.pane, privacy: .public) started, pid \(self.pty.process)")
+        Logger.daemon.info("session \(pane, privacy: .public) started, pid \(self.pty.process)")
     }
 
     isolated deinit {
@@ -99,6 +112,16 @@ final class Session {
     var sizeOwner: ControlEvent.Session.SizeOwner? {
         guard let owner = ownership.owner else { return nil }
         return surface.map(ObjectIdentifier.init) == owner ? .pane : .viewer
+    }
+
+    /// The title a program gave it. Nil until one does.
+    var title: String? { terminal.title }
+
+    /// Types `text` into the shell, whoever is attached: what a pane types
+    /// as its shell starts, for a session made without one. The pty keeps
+    /// it until the shell reads.
+    func type(_ text: String) {
+        input.write(Array(text.utf8))
     }
 
     /// Attaches the pane's own terminal: given the screen, then the session's
@@ -229,9 +252,35 @@ final class Session {
 
     /// A program that asks its terminal's colours is told those of the
     /// client the session is sized for: that is where it is being read.
+    /// Those are Beam's unless a viewer owns the size and gave its own: the
+    /// pane's size is shown in Beam, and so is a session nobody owns, next.
     private func takeOwnersColors() {
-        guard let owner = ownership.owner, let colors = viewers[owner]?.request.colors else { return }
+        guard let colors = ownership.owner.flatMap({ viewers[$0]?.request.colors }) ?? paneColors else { return }
         terminal.setColors(foreground: colors.foreground, background: colors.background)
+    }
+
+    /// Reads what the shell just wrote to say where it is.
+    private func takeFolderReport() {
+        let reported: String
+        switch FolderReport(terminal.folderReport, host: Self.hostName()) {
+        case .folder(let path): reported = path
+        case .cleared: reported = pty.directory
+        case .unusable: return
+        }
+        guard reported != folder else { return }
+        folder = reported
+        onChange?()
+    }
+
+    /// This machine's name, which a shell writes with its folder. Asked each
+    /// time: it changes with the network.
+    private static func hostName() -> String {
+        var name = [UInt8](repeating: 0, count: Int(MAXHOSTNAMELEN) + 1)
+        let status = name.withUnsafeMutableBytes { bytes in
+            gethostname(bytes.baseAddress?.assumingMemoryBound(to: CChar.self), bytes.count - 1)
+        }
+        guard status == 0 else { return "" }
+        return String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
     }
 
     /// Whether the pane's terminal is being sent output and has too much

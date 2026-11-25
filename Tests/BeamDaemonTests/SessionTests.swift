@@ -14,15 +14,17 @@ struct SessionTests {
     private let phone = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
     private let tablet = WindowSize(columns: 100, rows: 40, width: 1000, height: 800)
 
-    /// Runs `body` on a session of its own, then ends the session and waits
-    /// for its shell to go. `changes` is marked each time the session says
-    /// its size or its owner changed.
-    private func withSession(_ body: (Session, Changes) async throws -> Void) async throws {
+    /// Runs `body` on a session of its own, started in `directory` (its
+    /// shell's home when nil), then ends the session and waits for its shell
+    /// to go. `changes` is marked each time the session says something it is
+    /// listed with changed.
+    private func withSession(
+        in directory: String? = nil, _ body: (Session, Changes) async throws -> Void
+    ) async throws {
         let shell = try TestShell()
         defer { shell.remove() }
         let session = try Session(
-            AttachRequest(
-                pane: Pane.ID(), size: mac, workingDirectory: shell.home.path, environment: shell.environment))
+            pane: Pane.ID(), size: mac, environment: shell.environment, directory: directory ?? shell.home.path)
         let changes = Changes()
         session.onChange = { changes.mark() }
         let (ended, end) = AsyncStream.makeStream(of: Void.self)
@@ -348,6 +350,96 @@ struct SessionTests {
             viewer.type("ask '\\033]11;?\\033\\\\' '\\'\n")
             await viewer.wait(for: "an answer") { viewer.viewed.contains("heard:") }
             #expect(viewer.viewed.contains("heard:]11;rgb:1a1a/1b1b/2626"))
+        }
+    }
+
+    private let beams = TerminalColors(
+        foreground: ReplaySequence.Color(red: 0xd0, green: 0xd1, blue: 0xd2),
+        background: ReplaySequence.Color(red: 0x1a, green: 0x1b, blue: 0x26))
+
+    // Beam gives its theme after its panes have attached, and a phone's
+    // viewer may have no colours to give.
+    @Test func anOwnerWithNoColoursOfItsOwnLeavesBeamsToAnswer() async throws {
+        try await withSession { session, _ in
+            let viewer = try await viewer(of: session)
+            session.paneColors = beams
+            viewer.type("ask '\\033]11;?\\033\\\\' '\\'\n")
+            await viewer.wait(for: "an answer") { viewer.viewed.contains("heard:") }
+            #expect(viewer.viewed.contains("heard:]11;rgb:1a1a/1b1b/2626"))
+        }
+    }
+
+    // With its owner gone a session is nobody's, and is next shown in the
+    // pane it came from.
+    @Test func theColoursAreBeamsAgainOnceTheViewerThatOwnedTheSizeHasGone() async throws {
+        try await withSession { session, changes in
+            session.paneColors = beams
+            let theirs = TerminalColors(
+                foreground: ReplaySequence.Color(red: 0x10, green: 0x11, blue: 0x12),
+                background: ReplaySequence.Color(red: 0xfa, green: 0xfb, blue: 0xfc))
+            let owner = try await viewer(of: session, colors: theirs)
+            let other = try await viewer(of: session, size: tablet)
+            other.type("ask '\\033]11;?\\033\\\\' '\\'\n")
+            guard
+                await other.wait(
+                    for: "the owner's colour",
+                    until: {
+                        other.viewed.contains("heard:]11;rgb:fafa/fbfb/fcfc")
+                    })
+            else { return }
+
+            owner.close()
+            await changes.wait(for: "the owner to have gone") { session.sizeOwner == nil }
+            other.type("ask '\\033]11;?\\033\\\\' '\\'\n")
+            await other.wait(for: "Beam's colour") { other.viewed.contains("heard:]11;rgb:1a1a/1b1b/2626") }
+        }
+    }
+
+    // MARK: What it is listed with
+
+    @Test func itsTitleIsWhatAProgramLastSet() async throws {
+        try await withSession { session, changes in
+            let pane = try await pane(of: session)
+            #expect(session.title == nil)
+            pane.type("printf '\\033]2;claude\\033\\\\'\n")
+            await changes.wait(for: "the title") { session.title == "claude" }
+        }
+    }
+
+    @Test func itsFolderIsWhereItsShellLastSaidItWasOnThisMachine() async throws {
+        try await withSession { session, changes in
+            let started = session.folder
+            let pane = try await pane(of: session)
+            pane.type("printf '\\033]7;kitty-shell-cwd://%s/usr/share\\a' \"$(hostname)\"\n")
+            guard await changes.wait(for: "the folder", until: { session.folder == "/usr/share" }) else { return }
+
+            // A shell reached over ssh says where it is on its own machine,
+            // which is nowhere here.
+            pane.type("printf '\\033]7;file://elsewhere/home/me\\a'; echo o''ver\n")
+            await pane.wait(for: "the report to have been read") { pane.text.contains("over\r\n") }
+            #expect(session.folder == "/usr/share")
+
+            // A shell that takes back what it said is where it started, for
+            // all anyone knows.
+            pane.type("printf '\\033]7;\\a'\n")
+            await changes.wait(for: "the folder it started in") { session.folder == started }
+        }
+    }
+
+    // A pane's folder can be deleted while Beam is quit, and the shell is
+    // then started at home.
+    @Test func aSessionWhoseFolderHasGoneIsListedAtHome() async throws {
+        try await withSession(in: "/nowhere/\(UUID().uuidString)") { session, _ in
+            #expect(session.folder == FileManager.default.homeDirectoryForCurrentUser.path)
+        }
+    }
+
+    // What a pane types as its shell starts, for a session made without one.
+    @Test func whatIsTypedBeforeTheShellListensRunsOnceItDoes() async throws {
+        try await withSession { session, _ in
+            session.type("echo ty''ped\n")
+            let pane = try await pane(of: session)
+            await pane.wait(for: "what was typed to have run") { pane.text.contains("typed\r\n") }
         }
     }
 

@@ -13,6 +13,8 @@ struct PseudoTerminal {
     /// Non-blocking, and not inherited by anything beamd starts later.
     let master: Int32
     let process: pid_t
+    /// Where its shell started.
+    let directory: String
 
     /// Starts `$SHELL` from `environment` (the passwd entry's shell without
     /// one) as a login shell, with exactly that environment, in `directory`
@@ -54,7 +56,7 @@ struct PseudoTerminal {
             close(master)
             throw Failure.system("fork", error)
         }
-        return PseudoTerminal(master: master, process: process)
+        return PseudoTerminal(master: master, process: process, directory: start)
     }
 
     /// Tells the pty, and so the shell's foreground job, the new size.
