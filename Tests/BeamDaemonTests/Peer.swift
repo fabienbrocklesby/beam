@@ -25,6 +25,10 @@ final class Peer {
 
     /// Takes over `descriptor`, its end of a connection.
     init(descriptor: Int32) {
+        // Kept out of every shell a session starts from here on, as beamd
+        // keeps its own: a shell that held a copy would hold the connection
+        // open after this end had closed.
+        _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
         _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
         var on: Int32 = 1
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
