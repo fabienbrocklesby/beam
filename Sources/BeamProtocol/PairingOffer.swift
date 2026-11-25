@@ -72,9 +72,7 @@ public struct PairingOffer: Sendable {
                 guard name == nil, let read = DeviceName(rawValue: value) else { throw .malformed }
                 name = read
             case .key:
-                guard key == nil, let bytes = [UInt8](hex: value), bytes.count == Self.keySize,
-                    let read = try? NoiseHandshake.PublicKey(rawRepresentation: bytes)
-                else { throw .malformed }
+                guard key == nil, let read = NoiseHandshake.PublicKey(hex: value) else { throw .malformed }
                 key = read
             case .code:
                 guard code == nil, let read = PairingCode(rawValue: value) else { throw .malformed }
@@ -90,13 +88,11 @@ public struct PairingOffer: Sendable {
 
     /// The text of the QR.
     public var text: String {
-        var fields = ["name=" + Self.escaped(name.rawValue), "key=" + Array(key.rawRepresentation).hex]
+        var fields = ["name=" + Self.escaped(name.rawValue), "key=" + key.hex]
         fields += addresses.map { "at=" + Self.escaped($0.description) }
         fields.append("code=" + code.rawValue)
         return Self.form + fields.joined(separator: "&")
     }
-
-    private static let keySize = 32
 
     /// `value` with every byte but a letter, a digit or one of `-._~:`
     /// written as `%` and two digits, so the text is ASCII whatever a host
