@@ -1,6 +1,7 @@
-import BeamProtocol
 import CryptoKit
 import Testing
+
+@testable import BeamProtocol
 
 /// The handshake a remote client and its host open every connection with.
 struct NoiseHandshakeTests {
@@ -130,6 +131,64 @@ struct NoiseHandshakeTests {
         #expect(throws: NoiseHandshake.Failure.refused) { try host.read(hello) }
     }
 
+    // Whoever makes a hello chooses the key it claims, and can seal one of
+    // low order as well as any other. That key agrees on zeros with the
+    // host's, so the rest of the hello would open for anyone.
+    @Test func aHelloThatClaimsAKeyOfLowOrderIsRefused() throws {
+        let forger = Key()
+        let zeros = [UInt8](repeating: 0, count: 32)
+        var state = NoiseHandshake.SymmetricState(prologue: prologue)
+        state.mixHash(Array(host.publicKey.rawRepresentation))
+        var hello = Array(forger.publicKey.rawRepresentation)
+        state.mixHash(hello)
+        state.mixKey(try forger.sharedSecretFromKeyAgreement(with: host.publicKey).withUnsafeBytes { Array($0) })
+        hello += try state.seal(zeros)
+        state.mixKey(zeros)
+        hello += try state.seal(Array("code".utf8))
+
+        var host = responder()
+        #expect(throws: NoiseHandshake.Failure.refused) { try host.read(hello) }
+        #expect(host.peer == nil)
+    }
+
+    @Test func aReplyWithAKeyThatAgreesOnNothingIsRefused() throws {
+        var phone = initiator()
+        _ = try phone.write()
+        let reply = [UInt8](repeating: 0, count: 32) + [UInt8](repeating: 7, count: 16)
+        #expect(throws: NoiseHandshake.Failure.refused) { try phone.read(reply) }
+    }
+
+    // A host decides whether to answer by the key a hello proved, so one
+    // that proved nothing must leave none behind.
+    @Test func aRefusedHelloLeavesNoKeyBehind() throws {
+        var phone = initiator(to: Key())
+        var host = responder()
+        let hello = try phone.write()
+        #expect(throws: NoiseHandshake.Failure.refused) { try host.read(hello) }
+        #expect(host.peer == nil)
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.write() }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.channel() }
+    }
+
+    @Test func aClientThatRefusedAReplyTakesNoOther() throws {
+        var phone = initiator()
+        var host = responder()
+        _ = try host.read(try phone.write())
+        let reply = try host.write()
+        #expect(throws: NoiseHandshake.Failure.refused) { try phone.read(Array(reply.reversed())) }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.read(reply) }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.channel() }
+    }
+
+    @Test func aMessageLongerThanNoiseAllowsIsNotRead() throws {
+        var host = responder()
+        let long = [UInt8](repeating: 0, count: NoiseCipher.maximumMessage + 1)
+        #expect(throws: NoiseHandshake.Failure.malformed) { try host.read(long) }
+        var phone = initiator()
+        _ = try phone.write()
+        #expect(throws: NoiseHandshake.Failure.malformed) { try phone.read(long) }
+    }
+
     @Test func eachEndWritesAndReadsOnlyInItsTurn() throws {
         var phone = initiator()
         var host = responder()
@@ -182,5 +241,11 @@ struct NoiseHandshakeTests {
         let hello = try phone.write([UInt8](repeating: 1, count: room))
         #expect(hello.count == NoiseCipher.maximumMessage)
         #expect(try host.read(hello).count == room)
+
+        let replyRoom = NoiseCipher.maximumMessage - 48
+        #expect(throws: NoiseHandshake.Failure.tooLong) { try host.write([UInt8](repeating: 1, count: replyRoom + 1)) }
+        let reply = try host.write([UInt8](repeating: 1, count: replyRoom))
+        #expect(reply.count == NoiseCipher.maximumMessage)
+        #expect(try phone.read(reply).count == replyRoom)
     }
 }
