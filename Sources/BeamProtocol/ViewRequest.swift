@@ -20,14 +20,24 @@ public struct ViewRequest: Codable, Equatable, Sendable {
     /// True for a viewer that only watches: nothing it sends is taken, and
     /// it never owns the size.
     public var observes: Bool?
+    /// For a viewer coming back to a view it was cut off from: how many
+    /// bytes of it the viewer holds, counting every frame it was sent
+    /// whole, header and all. Whatever kept the view for it sends on from
+    /// there, or starts the view again and counts on from the same number
+    /// (`ResumeBuffer`). Nil for a viewer that holds nothing, which is
+    /// replayed to. beamd keeps no view for anyone and does not read this:
+    /// what stands between a viewer and beamd does.
+    public var offset: UInt64?
 
     public init(
-        pane: PaneID, size: WindowSize, colors: TerminalColors? = nil, scrollback: Int? = nil, observes: Bool? = nil
+        pane: PaneID, size: WindowSize, colors: TerminalColors? = nil, scrollback: Int? = nil, observes: Bool? = nil,
+        offset: UInt64? = nil
     ) {
         self.pane = pane
         self.size = size
         self.colors = colors
         self.scrollback = scrollback
         self.observes = observes
+        self.offset = offset
     }
 }

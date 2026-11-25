@@ -47,6 +47,9 @@ public struct DaemonFrame: Equatable, Sendable {
         self.payload = payload
     }
 
+    /// How many bytes it is on its connection, header and all.
+    public var byteCount: Int { Self.headerSize + payload.count }
+
     public var bytes: [UInt8] {
         let length = UInt32(payload.count).littleEndian
         return [kind.rawValue] + withUnsafeBytes(of: length, Array.init) + payload

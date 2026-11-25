@@ -25,6 +25,7 @@ struct ViewRequestTests {
             ViewRequest(pane: try pane(), size: size),
             ViewRequest(pane: try pane(), size: size, colors: colors, scrollback: 500, observes: true),
             ViewRequest(pane: try pane(), size: size, scrollback: 0),
+            ViewRequest(pane: try pane(), size: size, scrollback: 200, offset: 1_048_576),
         ]
         for request in requests {
             let frame = try DaemonFrame(.view, encoding: request)
@@ -46,6 +47,37 @@ struct ViewRequestTests {
         #expect(
             try decode(full)
                 == ViewRequest(pane: try pane(), size: size, colors: colors, scrollback: 500, observes: true))
+    }
+
+    // A viewer that was cut off says how much of the view it holds. The
+    // count outlives any one view, so it is read to the last digit.
+    @Test func aViewerComingBackSaysWhatItHolds() throws {
+        let json = #"{"pane":"\#(id)","size":{"columns":51,"rows":30,"width":408,"height":510},"offset":"#
+        #expect(try decode(json + "4096}") == ViewRequest(pane: try pane(), size: size, offset: 4096))
+        #expect(try decode(json + "0}").offset == 0)
+        #expect(try decode(json + "18446744073709551615}").offset == .max)
+        #expect(try decode(json + "9007199254740993}").offset == 9_007_199_254_740_993)
+        #expect(throws: (any Error).self) { try decode(json + "-1}") }
+        #expect(throws: (any Error).self) { try decode(json + "1.5}") }
+        #expect(throws: (any Error).self) { try decode(json + #""4096"}"#) }
+
+        let frame = try DaemonFrame(.view, encoding: ViewRequest(pane: try pane(), size: size, offset: .max))
+        #expect(try frame.decode(ViewRequest.self).offset == .max)
+    }
+
+    // beamd keeps no view for a viewer that left, and one from before this
+    // was added reads the request as it always did.
+    @Test func aBeamdFromBeforeOffsetsReadsTheRestOfTheRequest() throws {
+        struct FirstRequest: Codable, Equatable {
+            var pane: PaneID
+            var size: WindowSize
+            var colors: TerminalColors?
+            var scrollback: Int?
+            var observes: Bool?
+        }
+        let request = ViewRequest(pane: try pane(), size: size, scrollback: 200, observes: true, offset: 4096)
+        let read = try JSONDecoder().decode(FirstRequest.self, from: try JSONEncoder().encode(request))
+        #expect(read == FirstRequest(pane: try pane(), size: size, colors: nil, scrollback: 200, observes: true))
     }
 
     @Test func aRequestWithNothingOptionalHasNoOtherKeys() throws {

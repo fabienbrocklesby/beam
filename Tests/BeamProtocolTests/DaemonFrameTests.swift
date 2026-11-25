@@ -5,6 +5,8 @@ struct DaemonFrameTests {
     @Test func aFrameIsItsKindThenItsLittleEndianLengthThenItsPayload() {
         let frame = DaemonFrame(.input, payload: Array("ls\r".utf8))
         #expect(frame.bytes == [2, 3, 0, 0, 0] + Array("ls\r".utf8))
+        #expect(frame.byteCount == 8)
+        #expect(DaemonFrame(.claim).byteCount == DaemonFrame(.claim).bytes.count)
     }
 
     @Test func framesSurviveBeingSplitAcrossReadsAnywhere() throws {
