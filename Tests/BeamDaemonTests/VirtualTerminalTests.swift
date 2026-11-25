@@ -359,4 +359,49 @@ struct VirtualTerminalTests {
         coloured.setColors(foreground: foreground, background: background)
         #expect(coloured.replay() == plain.replay())
     }
+
+    // MARK: Title and folder
+
+    // What a session is listed under on a client that has no pane for it.
+    @Test func aTitleAProgramSetsIsKeptAndEachChangeIsSaid() throws {
+        let session = try VirtualTerminal(size: size)
+        #expect(session.title == nil)
+        var changes = 0
+        session.onTitleChange = { changes += 1 }
+        feed(session, "\u{1b}]2;claude\u{1b}\\")
+        #expect(session.title == "claude")
+        #expect(changes == 1)
+        feed(session, "\u{1b}]0;zsh\u{07}hello")
+        #expect(session.title == "zsh")
+        #expect(changes == 2)
+    }
+
+    // Kept as the shell wrote it: reading it is `FolderReport`'s.
+    @Test func whatAShellWritesToSayWhereItIsIsKeptAndEachReportIsSaid() throws {
+        let session = try VirtualTerminal(size: size)
+        #expect(session.folderReport.isEmpty)
+        var reports = 0
+        session.onFolderReport = { reports += 1 }
+        feed(session, "\u{1b}]7;kitty-shell-cwd://studio.local/Users/me/My Code\u{07}")
+        #expect(session.folderReport == "kitty-shell-cwd://studio.local/Users/me/My Code")
+        #expect(reports == 1)
+        feed(session, "\u{1b}]7;\u{07}")
+        #expect(session.folderReport.isEmpty)
+        #expect(reports == 2)
+    }
+
+    // libghostty-vt clears both on a full reset and calls neither callback
+    // for it, so a title or a folder would stay announced after it had gone.
+    @Test func aFullResetTakesTheTitleAndTheFolderAndSaysSo() throws {
+        let session = try session(after: "\u{1b}]2;claude\u{1b}\\\u{1b}]7;file://studio.local/tmp\u{07}")
+        var titles = 0
+        var reports = 0
+        session.onTitleChange = { titles += 1 }
+        session.onFolderReport = { reports += 1 }
+        feed(session, "\u{1b}c")
+        #expect(session.title == nil)
+        #expect(session.folderReport.isEmpty)
+        #expect(titles == 1)
+        #expect(reports == 1)
+    }
 }

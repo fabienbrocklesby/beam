@@ -25,6 +25,12 @@ final class VirtualTerminal {
     /// position, size, colours) and the size reports a program asked for
     /// (mode 2048), meant for the program on the pty.
     var onAnswer: (([UInt8]) -> Void)?
+    /// Each time a program sets the title, or a full reset takes it. From
+    /// inside `write`: `title` is the new one once that has returned.
+    var onTitleChange: (() -> Void)?
+    /// Each time the shell says where it is, or a full reset takes that.
+    /// From inside `write`, where `folderReport` is already the new one.
+    var onFolderReport: (() -> Void)?
 
     init(size: WindowSize) throws {
         var terminal: GhosttyTerminal?
@@ -48,8 +54,7 @@ final class VirtualTerminal {
             // libghostty-vt calls this from inside `write` and `resize`, on
             // the main queue.
             MainActor.assumeIsolated {
-                let terminal = Unmanaged<VirtualTerminal>.fromOpaque(owner).takeUnretainedValue()
-                terminal.onAnswer?(Array(UnsafeBufferPointer(start: bytes, count: count)))
+                VirtualTerminal.at(owner).onAnswer?(Array(UnsafeBufferPointer(start: bytes, count: count)))
             }
         }
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque())
@@ -61,7 +66,7 @@ final class VirtualTerminal {
             guard let owner, let report else { return false }
             // From inside `write`, as above.
             return MainActor.assumeIsolated {
-                let size = Unmanaged<VirtualTerminal>.fromOpaque(owner).takeUnretainedValue().size
+                let size = VirtualTerminal.at(owner).size
                 let columns = max(size.columns, 1)
                 let rows = max(size.rows, 1)
                 report.pointee = GhosttySizeReportSize(
@@ -71,6 +76,35 @@ final class VirtualTerminal {
             }
         }
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SIZE, unsafeBitCast(report, to: UnsafeRawPointer.self))
+        // The three below are called from inside `write` too.
+        let titleChanged: GhosttyTerminalTitleChangedFn = { _, owner in
+            guard let owner else { return }
+            MainActor.assumeIsolated { VirtualTerminal.at(owner).onTitleChange?() }
+        }
+        _ = ghostty_terminal_set(
+            terminal, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, unsafeBitCast(titleChanged, to: UnsafeRawPointer.self))
+        let folderReported: GhosttyTerminalPwdChangedFn = { _, owner in
+            guard let owner else { return }
+            MainActor.assumeIsolated { VirtualTerminal.at(owner).onFolderReport?() }
+        }
+        _ = ghostty_terminal_set(
+            terminal, GHOSTTY_TERMINAL_OPT_PWD_CHANGED, unsafeBitCast(folderReported, to: UnsafeRawPointer.self))
+        // A full reset clears the title and the folder and calls neither of
+        // the two above for it.
+        let reset: GhosttyTerminalResetFn = { _, owner in
+            guard let owner else { return }
+            MainActor.assumeIsolated {
+                let terminal = VirtualTerminal.at(owner)
+                terminal.onTitleChange?()
+                terminal.onFolderReport?()
+            }
+        }
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESET, unsafeBitCast(reset, to: UnsafeRawPointer.self))
+    }
+
+    /// The terminal a callback was given as its userdata.
+    private static func at(_ owner: UnsafeMutableRawPointer) -> VirtualTerminal {
+        Unmanaged<VirtualTerminal>.fromOpaque(owner).takeUnretainedValue()
     }
 
     isolated deinit {
@@ -107,7 +141,7 @@ final class VirtualTerminal {
         ReplaySequence.reset + screenBehind(scrollback: scrollback)
             + Self.format(terminal, .terminal, scrollback: scrollback)
             + ReplaySequence.palette(palette(.current), defaults: palette(.defaults))
-            + ReplaySequence.title(title) + ReplaySequence.inputStart(atPrompt: isCursorAtPrompt) + continuation()
+            + ReplaySequence.title(title ?? "") + ReplaySequence.inputStart(atPrompt: isCursorAtPrompt) + continuation()
     }
 
     /// While a full screen program has the alternate screen: the primary
@@ -306,12 +340,22 @@ final class VirtualTerminal {
         return rows
     }
 
-    private var title: String {
-        var title = GhosttyString()
-        guard ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &title) == GHOSTTY_SUCCESS,
-            let bytes = title.ptr
-        else { return "" }
-        return String(decoding: UnsafeBufferPointer(start: bytes, count: title.len), as: UTF8.self)
+    /// The title a program gave it (OSC 0 or 2). Nil until one does.
+    var title: String? {
+        let title = string(GHOSTTY_TERMINAL_DATA_TITLE)
+        return title.isEmpty ? nil : title
+    }
+
+    /// What the shell last wrote to say where it is, as it wrote it: an
+    /// address or a path, which `FolderReport` reads. Empty until it does.
+    var folderReport: String {
+        string(GHOSTTY_TERMINAL_DATA_PWD)
+    }
+
+    private func string(_ key: GhosttyTerminalData) -> String {
+        var string = GhosttyString()
+        guard ghostty_terminal_get(terminal, key, &string) == GHOSTTY_SUCCESS, let bytes = string.ptr else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: bytes, count: string.len), as: UTF8.self)
     }
 
     private enum Palette {
