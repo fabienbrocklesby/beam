@@ -13,7 +13,9 @@
 /// A new view counts on from the offset its client named (`startingAt`).
 /// So the count is one count for as long as the client holds a screen,
 /// through any number of views, and an offset can only mean one thing. The
-/// client is never told which it got, and need not know.
+/// client is never told which it got, and need not know. The number is the
+/// client's to choose, so the count goes round past the last one there is
+/// and no offset can stop a view being counted.
 ///
 /// Whole frames are kept, each counted with its header, and a client is sent
 /// on only from where a frame begins: it counts the frames it was sent
@@ -45,7 +47,7 @@ public struct ResumeBuffer: Sendable {
     }
 
     /// The oldest offset a client can still be sent on from.
-    public var start: UInt64 { end - UInt64(kept) }
+    public var start: UInt64 { end &- UInt64(kept) }
 
     /// Counts `frame`, which the view is being sent, and keeps it, letting
     /// go of the oldest to make room. One too large to keep is counted and
@@ -53,7 +55,7 @@ public struct ResumeBuffer: Sendable {
     public mutating func append(_ frame: DaemonFrame) {
         frames.append(frame)
         kept += frame.byteCount
-        end += UInt64(frame.byteCount)
+        end &+= UInt64(frame.byteCount)
         while kept > capacity, first < frames.count {
             kept -= frames[first].byteCount
             // Its bytes go now. Its place goes with the others, in bulk.
@@ -76,7 +78,7 @@ public struct ResumeBuffer: Sendable {
             if position == offset {
                 return Array(frames[index...])
             }
-            position += UInt64(frames[index].byteCount)
+            position &+= UInt64(frames[index].byteCount)
         }
         return position == offset ? [] : nil
     }

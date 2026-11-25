@@ -148,4 +148,28 @@ struct ResumeBufferTests {
         // rest.
         #expect(fresh.frames(after: 5000 + UInt64(resized.byteCount)) == [replay])
     }
+
+    // The offset a view counts on from is a number its client chose, and a
+    // client can choose the last one there is. The count goes round, as the
+    // client's own would, and an offset still means the one place.
+    @Test func aViewCountsOnFromAnyOffsetItsClientNames() {
+        let named: UInt64 = .max - 49
+        var buffer = ResumeBuffer(capacity: 300, startingAt: named)
+        let frames = [output(100, of: 1), output(100, of: 2), output(100, of: 3)]
+        buffer.append(frames[0])
+        #expect(buffer.start == named)
+        #expect(buffer.end == 50)
+        #expect(buffer.frames(after: named) == [frames[0]])
+        #expect(buffer.frames(after: 50) == [])
+        #expect(buffer.frames(after: 0) == nil)
+
+        for frame in frames[1...] { buffer.append(frame) }
+        #expect(buffer.frames(after: named) == frames)
+        #expect(buffer.frames(after: 50) == Array(frames[1...]))
+        #expect(buffer.frames(after: 250) == [])
+
+        buffer.append(output(100, of: 4))
+        #expect(buffer.start == 50)
+        #expect(buffer.frames(after: named) == nil)
+    }
 }
