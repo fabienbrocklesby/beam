@@ -6,6 +6,11 @@
 /// So there is no length to refuse, and whatever is written to it, the
 /// reader never waits on more than one message's worth: what bounds a read
 /// from a stranger is the width of the length itself.
+///
+/// That bounds what it waits on, not what it is handed: `append` keeps all it
+/// is given. Its owner takes every message `next` has after each read, and
+/// reads no more of a connection while it is still deciding what to do with
+/// the last one.
 public struct NoiseMessageReader: Sendable {
     public static let lengthSize = 2
 

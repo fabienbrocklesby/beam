@@ -22,6 +22,14 @@
 /// whole, so any other offset is a miscount, and half a frame would be read
 /// as garbage.
 ///
+/// A host learns late that a client has gone: a phone that locks leaves a
+/// connection that goes on taking bytes for a while. So a view's buffer is
+/// given every frame from the view's first, not from when its client was
+/// found missing, or what went into the dead connection is lost to it. And
+/// a device has one view of a pane at a time, whichever connection asks for
+/// it: two would count on from the same number, and an offset would mean a
+/// place in each.
+///
 /// How long a view is kept is its holder's to decide. This holds no clock.
 public struct ResumeBuffer: Sendable {
     /// What a session prints in the moments a phone is away, many times
