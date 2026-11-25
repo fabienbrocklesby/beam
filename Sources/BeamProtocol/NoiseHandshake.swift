@@ -16,7 +16,10 @@ import Foundation
 /// anything after it, so a host learns that its client is there now from
 /// the first message on the channel, not from the handshake. What a first
 /// message's payload asks for must be safe to be asked twice.
-public struct NoiseHandshake {
+///
+/// A handshake cannot be copied, nor can the channel it hands over: a copy
+/// would seal its next message under the same key and count as the original.
+public struct NoiseHandshake: ~Copyable {
     public typealias PrivateKey = Curve25519.KeyAgreement.PrivateKey
     public typealias PublicKey = Curve25519.KeyAgreement.PublicKey
 
@@ -34,7 +37,7 @@ public struct NoiseHandshake {
     }
 
     /// What each end holds once the handshake is over.
-    public struct Channel: Sendable {
+    public struct Channel: ~Copyable, Sendable {
         public var sending: NoiseCipher
         public var receiving: NoiseCipher
         /// The other end's own key, which it has proved it holds.
@@ -124,10 +127,10 @@ public struct NoiseHandshake {
     public mutating func channel() throws(Failure) -> Channel {
         guard step == .done, let peer else { throw .outOfTurn }
         step = .over
-        let (first, second) = state.split()
+        let keys = state.split()
         return Channel(
-            sending: isInitiator ? first : second, receiving: isInitiator ? second : first, peer: peer,
-            hash: state.hash)
+            sending: NoiseCipher(key: isInitiator ? keys.initiator : keys.responder),
+            receiving: NoiseCipher(key: isInitiator ? keys.responder : keys.initiator), peer: peer, hash: state.hash)
     }
 
     // Noise writes IK as `-> e, es, s, ss` then `<- e, ee, se`: each end's

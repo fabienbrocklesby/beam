@@ -5,7 +5,7 @@ extension NoiseHandshake {
     /// What a handshake carries from one step to the next, as Noise names
     /// it: a hash of everything both ends have said, which every sealed part
     /// is bound to, and a chaining key every agreed secret is mixed into.
-    struct SymmetricState {
+    struct SymmetricState: ~Copyable {
         private var chainingKey: [UInt8]
         private(set) var hash: [UInt8]
         /// Keyed afresh by each secret mixed in.
@@ -33,26 +33,23 @@ extension NoiseHandshake {
         /// far. IK seals nothing before its first secret, so with none there
         /// is nothing right to do.
         mutating func seal(_ plaintext: [UInt8]) throws(Failure) -> [UInt8] {
-            guard var cipher else { throw .outOfTurn }
-            guard let sealed = try? cipher.seal(plaintext, authenticating: hash) else { throw .refused }
-            self.cipher = cipher
+            guard cipher != nil else { throw .outOfTurn }
+            guard let sealed = try? cipher?.seal(plaintext, authenticating: hash) else { throw .refused }
             mixHash(sealed)
             return sealed
         }
 
         mutating func open(_ sealed: [UInt8]) throws(Failure) -> [UInt8] {
-            guard var cipher else { throw .outOfTurn }
-            guard let plaintext = try? cipher.open(sealed, authenticating: hash) else { throw .refused }
-            self.cipher = cipher
+            guard cipher != nil else { throw .outOfTurn }
+            guard let plaintext = try? cipher?.open(sealed, authenticating: hash) else { throw .refused }
             mixHash(sealed)
             return plaintext
         }
 
         /// The channel's two keys once the handshake is over: the
         /// initiator's to send with, then the responder's.
-        func split() -> (NoiseCipher, NoiseCipher) {
-            let (first, second) = Self.derive(from: chainingKey, [])
-            return (NoiseCipher(key: first), NoiseCipher(key: second))
+        func split() -> (initiator: [UInt8], responder: [UInt8]) {
+            Self.derive(from: chainingKey, [])
         }
 
         /// Noise's HKDF with two outputs, which is RFC 5869's with the

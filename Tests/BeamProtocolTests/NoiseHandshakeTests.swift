@@ -19,15 +19,24 @@ struct NoiseHandshakeTests {
         .responder(key: host, prologue: prologue)
     }
 
-    /// The two messages of a handshake that goes well, and both ends after it.
-    private func handshake() throws -> (hello: [UInt8], reply: [UInt8], phone: NoiseHandshake, host: NoiseHandshake) {
+    /// The two messages of a handshake that goes well.
+    private func messages() throws -> (hello: [UInt8], reply: [UInt8]) {
         var phone = initiator()
         var host = responder()
         let hello = try phone.write(Array("code".utf8))
         _ = try host.read(hello)
         let reply = try host.write(Array("welcome".utf8))
         _ = try phone.read(reply)
-        return (hello, reply, phone, host)
+        return (hello, reply)
+    }
+
+    /// A client past its handshake, its channel still to be handed over.
+    private func finishedClient() throws -> NoiseHandshake {
+        var phone = initiator()
+        var host = responder()
+        _ = try host.read(try phone.write())
+        _ = try phone.read(try host.write())
+        return phone
     }
 
     @Test func twoMessagesMakeAChannelThatCarriesBothWays() throws {
@@ -78,7 +87,7 @@ struct NoiseHandshakeTests {
     }
 
     @Test func aHelloDamagedAnywhereIsRefused() throws {
-        let hello = try handshake().hello
+        let hello = try messages().hello
         for index in hello.indices {
             var damaged = hello
             damaged[index] ^= 0x40
@@ -88,28 +97,28 @@ struct NoiseHandshakeTests {
     }
 
     @Test func aReplyDamagedAnywhereIsRefused() throws {
-        var host = responder()
-        var first = initiator()
-        _ = try host.read(try first.write())
-        let reply = try host.write(Array("welcome".utf8))
-        for index in reply.indices {
-            var damaged = reply
+        // A handshake reads one reply, so each byte gets a handshake of
+        // its own.
+        for index in try messages().reply.indices {
+            var phone = initiator()
+            var host = responder()
+            _ = try host.read(try phone.write(Array("code".utf8)))
+            var damaged = try host.write(Array("welcome".utf8))
             damaged[index] ^= 0x40
-            var phone = first
             #expect(throws: NoiseHandshake.Failure.refused, "byte \(index)") { try phone.read(damaged) }
         }
     }
 
     // Only the client that made the hello can read the answer to it.
     @Test func aReplyToAnotherHelloIsRefused() throws {
-        let reply = try handshake().reply
+        let reply = try messages().reply
         var phone = initiator()
         _ = try phone.write()
         #expect(throws: NoiseHandshake.Failure.refused) { try phone.read(reply) }
     }
 
     @Test func aMessageCutShortIsNeverRead() throws {
-        let (hello, reply, _, _) = try handshake()
+        let (hello, reply) = try messages()
         for count in 0..<hello.count {
             var host = responder()
             #expect(throws: NoiseHandshake.Failure.self, "\(count) bytes") { try host.read(Array(hello[..<count])) }
@@ -167,7 +176,7 @@ struct NoiseHandshakeTests {
         #expect(throws: NoiseHandshake.Failure.refused) { try host.read(hello) }
         #expect(host.peer == nil)
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.write() }
-        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.channel() }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { _ = try host.channel() }
     }
 
     @Test func aClientThatRefusedAReplyTakesNoOther() throws {
@@ -177,7 +186,7 @@ struct NoiseHandshakeTests {
         let reply = try host.write()
         #expect(throws: NoiseHandshake.Failure.refused) { try phone.read(Array(reply.reversed())) }
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.read(reply) }
-        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.channel() }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { _ = try phone.channel() }
     }
 
     @Test func aMessageLongerThanNoiseAllowsIsNotRead() throws {
@@ -194,13 +203,13 @@ struct NoiseHandshakeTests {
         var host = responder()
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.read([]) }
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.write() }
-        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.channel() }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { _ = try phone.channel() }
         let hello = try phone.write()
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.write() }
-        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.channel() }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { _ = try phone.channel() }
         _ = try host.read(hello)
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.read(hello) }
-        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try host.channel() }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { _ = try host.channel() }
         let reply = try host.write()
         _ = try phone.read(reply)
         #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.write() }
@@ -220,17 +229,21 @@ struct NoiseHandshakeTests {
     // Two copies of one channel would each seal its first message with the
     // same key and count, which gives both away.
     @Test func theChannelIsHandedOverOnce() throws {
-        var phone = try handshake().phone
+        var phone = try finishedClient()
         _ = try phone.channel()
-        #expect(throws: NoiseHandshake.Failure.outOfTurn) { try phone.channel() }
+        #expect(throws: NoiseHandshake.Failure.outOfTurn) { _ = try phone.channel() }
     }
 
     @Test func noTwoHandshakesBetweenTheSameEndsAreAlike() throws {
-        var first = try handshake()
-        var second = try handshake()
+        let first = try messages()
+        let second = try messages()
         #expect(first.hello != second.hello)
         #expect(first.reply != second.reply)
-        #expect(try first.phone.channel().hash != second.phone.channel().hash)
+        var one = try finishedClient()
+        var other = try finishedClient()
+        let hash = try one.channel().hash
+        let otherHash = try other.channel().hash
+        #expect(hash != otherHash)
     }
 
     @Test func aPayloadTooLongForOneMessageIsNotSent() throws {

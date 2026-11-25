@@ -8,7 +8,11 @@ import Foundation
 /// opens once and only in its place. One that was dropped, sent twice or
 /// moved is refused, and the channel is over: it runs on a stream, which
 /// does none of those by itself.
-public struct NoiseCipher: Sendable {
+///
+/// It cannot be copied. Two copies would each seal their next message with
+/// the same key and count, which gives away both messages and the key that
+/// vouches for them.
+public struct NoiseCipher: ~Copyable, Sendable {
     public enum Failure: Error, Equatable {
         /// Not sealed with this key at this count: forged, damaged, sent
         /// twice or out of place.
