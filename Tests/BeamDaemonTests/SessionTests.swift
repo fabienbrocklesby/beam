@@ -458,6 +458,22 @@ struct SessionTests {
         }
     }
 
+    // A pane can close in the instant after it opens, and a client can end
+    // what it has just made: before the shell leads a process group of its
+    // own there is no group to hang up, and a hang up sent to one is lost.
+    @Test func aSessionHungUpTheInstantItStartsStillEnds() async throws {
+        let shell = try TestShell()
+        defer { shell.remove() }
+        for _ in 0..<20 {
+            let session = try Session(
+                pane: Pane.ID(), size: mac, environment: shell.environment, directory: shell.home.path)
+            let ended = Changes()
+            session.onEnd = { ended.mark() }
+            session.hangUp()
+            guard await ended.wait(for: "the session to end", until: { ended.count > 0 }) else { return }
+        }
+    }
+
     // Its session is over, so the pane closes, held or not.
     @Test func aHeldPaneIsLetGoWhenTheSessionEnds() async throws {
         try await withSession { session, _ in

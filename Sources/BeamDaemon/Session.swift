@@ -167,7 +167,9 @@ final class Session {
         guard !ended else { return }
         let foreground = tcgetpgrp(pty.master)
         if foreground > 0, foreground != pty.process { killpg(foreground, SIGHUP) }
-        killpg(pty.process, SIGHUP)
+        // A shell just started leads no group until it has made its session,
+        // and is then hung up by itself: a signal to no group goes nowhere.
+        if killpg(pty.process, SIGHUP) != 0, errno == ESRCH { kill(pty.process, SIGHUP) }
         Logger.daemon.info("session \(self.pane, privacy: .public) hung up")
     }
 
