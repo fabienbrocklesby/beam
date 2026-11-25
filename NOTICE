@@ -22,3 +22,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Tests/BeamProtocolTests/NoiseVector.swift holds two published test vectors for
+the Noise Protocol Framework. One is from cacophony
+(https://github.com/haskell-cryptography/cacophony), which is in the public
+domain. The other is from snow (https://github.com/mcginty/snow), Copyright (c)
+2021 Jake McGinty, used under the MIT license, whose terms are those above.
