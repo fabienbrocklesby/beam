@@ -5,6 +5,13 @@ extension NoiseHandshake {
     /// What a handshake carries from one step to the next, as Noise names
     /// it: a hash of everything both ends have said, which every sealed part
     /// is bound to, and a chaining key every agreed secret is mixed into.
+    ///
+    /// Usable from inline only so that its symbols are public: a program
+    /// that drops a handshake destroys this in place, and an optimised build
+    /// otherwise leaves its metadata out for a type nothing outside the
+    /// module names, which fails at the link
+    /// (https://github.com/swiftlang/swift/issues/78734 is the same failure).
+    @usableFromInline
     struct SymmetricState: ~Copyable {
         private var chainingKey: [UInt8]
         private(set) var hash: [UInt8]
