@@ -86,6 +86,12 @@ struct NoiseHandshakeTests {
         #expect(throws: NoiseHandshake.Failure.refused) { try host.read(hello) }
     }
 
+    // Held to its bytes: a host and a device are updated apart, and the day
+    // the two differ no device reaches its host.
+    @Test func thePrologueBeamNamesNeverChanges() {
+        #expect(NoiseHandshake.prologue == Array("beam".utf8))
+    }
+
     @Test func aHelloDamagedAnywhereIsRefused() throws {
         let hello = try messages().hello
         for index in hello.indices {

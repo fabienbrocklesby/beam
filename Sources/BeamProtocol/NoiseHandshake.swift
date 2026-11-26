@@ -51,6 +51,11 @@ public struct NoiseHandshake: ~Copyable {
         case hello, reply, done, over, failed
     }
 
+    /// The prologue both ends of a Beam connection name, so a handshake made
+    /// for anything else is refused. It never changes: what a newer end has
+    /// to say goes in the hello and its reply, where an older one skips it.
+    public static let prologue: [UInt8] = Array("beam".utf8)
+
     private static let keySize = 32
     /// A key sealed: itself and a tag.
     private static let sealedKeySize = keySize + NoiseCipher.tagSize
