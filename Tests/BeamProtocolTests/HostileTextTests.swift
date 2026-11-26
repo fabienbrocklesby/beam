@@ -210,6 +210,7 @@ struct HostileTextTests {
                 ViewRequest(pane: pane, size: size, colors: colors, scrollback: 200, observes: true, offset: 5000)))
         all.append(try sample(devices))
         all.append(Sample(json: try hello.payload()) { ClientHello(payload: $0) != nil })
+        all.append(Sample(json: try HostReply(refusing: .code).payload()) { HostReply(payload: $0) != nil })
         return all
     }
 
