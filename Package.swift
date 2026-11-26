@@ -78,6 +78,15 @@ let package = Package(
             swiftSettings: strict + [.defaultIsolation(MainActor.self)],
             linkerSettings: [.linkedLibrary("c++")]
         ),
+        // beam-serve, bundled as Beam.app/Contents/Helpers/beam-serve: what a
+        // paired device connects to, and the only process that listens on the
+        // network. Apart from beamd, so nothing a stranger can send reaches
+        // the process that owns the sessions. On the main queue, as beamd is.
+        .executableTarget(
+            name: "BeamServe",
+            dependencies: ["BeamCore", "BeamProtocol"],
+            swiftSettings: strict + [.defaultIsolation(MainActor.self)]
+        ),
         // beam-attach, bundled as Beam.app/Contents/Helpers/beam-attach: the
         // command each pane's terminal runs. C, so it starts at once and the
         // one process per pane stays small.
@@ -104,6 +113,11 @@ let package = Package(
         .testTarget(
             name: "SessionSpawnTests",
             dependencies: ["SessionSpawn"],
+            swiftSettings: strict
+        ),
+        .testTarget(
+            name: "BeamServeTests",
+            dependencies: ["BeamServe", "BeamCore", "BeamProtocol"],
             swiftSettings: strict
         ),
         // The beamd code that calls libghostty-vt, so these run it for real.
