@@ -321,6 +321,49 @@ struct SessionTests {
         }
     }
 
+    // A size can be written as 65535 by 65535, and a terminal keeps eight
+    // bytes a cell: a client that asked for that would take 34GB of beamd,
+    // and every session with it. Asked here for a little past the largest
+    // grid, which costs nothing when the bound is missing.
+    @Test func noClientSizesASessionPastTheLargestGrid() async throws {
+        let vast = WindowSize(columns: 2400, rows: 1200, width: 9600, height: 9600)
+        let largest = vast.bounded
+        try await withSession { session, changes in
+            let pane = try await pane(of: session, size: vast)
+            #expect(session.size == largest)
+            pane.send(DaemonFrame(.resize, payload: mac.bytes))
+            await changes.wait(for: "the pane's size") { session.size == mac }
+            pane.send(DaemonFrame(.resize, payload: vast.bytes))
+            await changes.wait(for: "the size the pane asked for, bounded") { session.size == largest }
+            pane.send(DaemonFrame(.resize, payload: mac.bytes))
+            await changes.wait(for: "the pane's size") { session.size == mac }
+
+            let viewer = try await viewer(of: session, size: vast)
+            viewer.send(DaemonFrame(.claim))
+            await viewer.wait(for: "the size the viewer came with, bounded") {
+                viewer.events.contains(.resized(largest, isOwner: true))
+            }
+            viewer.send(DaemonFrame(.resize, payload: tablet.bytes))
+            await viewer.wait(for: "the viewer's size") { viewer.events.last == .resized(tablet, isOwner: true) }
+            viewer.send(DaemonFrame(.resize, payload: vast.bytes))
+            await viewer.wait(for: "the size the viewer asked for, bounded") {
+                viewer.events.last == .resized(largest, isOwner: true)
+            }
+            viewer.type("stty size\n")
+            await viewer.wait(for: "the pty at that size") { viewer.viewed.contains("1000 2000") }
+        }
+
+        let shell = try TestShell()
+        defer { shell.remove() }
+        let session = try Session(
+            pane: Pane.ID(), size: vast, environment: shell.environment, directory: shell.home.path)
+        #expect(session.size == largest)
+        let ended = Changes()
+        session.onEnd = { ended.mark() }
+        session.hangUp()
+        await ended.wait(for: "the session to end") { ended.count > 0 }
+    }
+
     // MARK: Who answers
 
     // Two terminals answering one query give the program both answers, so

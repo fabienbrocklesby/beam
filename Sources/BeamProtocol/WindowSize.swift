@@ -9,6 +9,13 @@ public struct WindowSize: Codable, Equatable, Sendable {
 
     public static let byteCount = 8
 
+    /// The largest grid a session takes: more than a wall of displays shows
+    /// in the smallest type anyone reads. A terminal keeps eight bytes a
+    /// cell, so this costs a host 16MB, where the largest size that can be
+    /// written, 65535 by 65535, would cost it 34GB.
+    public static let largestColumns: UInt16 = 2000
+    public static let largestRows: UInt16 = 1000
+
     public var columns: UInt16
     public var rows: UInt16
     public var width: UInt16
@@ -29,6 +36,14 @@ public struct WindowSize: Codable, Equatable, Sendable {
             return UInt16(low) | UInt16(high) << 8
         }
         self.init(columns: values[0], rows: values[1], width: values[2], height: values[3])
+    }
+
+    /// This size with no more columns and rows than a session takes. Its
+    /// pixels are left as they are: they are only ever reported.
+    public var bounded: WindowSize {
+        WindowSize(
+            columns: min(columns, Self.largestColumns), rows: min(rows, Self.largestRows), width: width,
+            height: height)
     }
 
     public var bytes: [UInt8] {

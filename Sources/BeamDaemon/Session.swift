@@ -72,7 +72,13 @@ final class Session {
 
     /// Starts a shell for `pane` with exactly `environment`, in `directory`
     /// (home when that has gone), with nobody attached.
+    ///
+    /// Every size a client gives, here and after, is bounded as it comes in
+    /// (`WindowSize.bounded`): the terminal keeps every cell of it, and
+    /// beamd going down for the size one client asked would take every
+    /// session with it.
     init(pane: Pane.ID, size: WindowSize, environment: [String], directory: String) throws {
+        let size = size.bounded
         self.pane = pane
         ownership = SizeOwnership(size: size)
         terminal = try VirtualTerminal(size: size)
@@ -141,7 +147,7 @@ final class Session {
         connection.onFrame = { [weak self] frame in self?.receive(frame, fromSurface: client) }
         connection.onClose = { [weak self] in self?.surfaceClosed(client) }
         connection.onDrain = { [weak self] in self?.resumeOutput() }
-        apply(ownership.attach(client, as: .surface, size: size))
+        apply(ownership.attach(client, as: .surface, size: size.bounded))
     }
 
     /// Attaches a viewer: told the size, given the screen, then sent the
@@ -155,7 +161,8 @@ final class Session {
         viewers[client] = Viewer(connection: connection, request: request)
         connection.onFrame = { [weak self] frame in self?.receive(frame, fromViewer: client) }
         connection.onClose = { [weak self] in self?.viewerClosed(client) }
-        apply(ownership.attach(client, as: request.observes == true ? .observer : .viewer, size: request.size))
+        let kind: SizeOwnership<Client>.Kind = request.observes == true ? .observer : .viewer
+        apply(ownership.attach(client, as: kind, size: request.size.bounded))
     }
 
     /// Gives the pane's own terminal the size back, which Beam asks for when
@@ -191,7 +198,7 @@ final class Session {
             input.write(frame.payload)
         case .resize:
             guard let size = try? WindowSize(bytes: frame.payload) else { return surface.close() }
-            apply(ownership.resize(client, to: size))
+            apply(ownership.resize(client, to: size.bounded))
         case .attach, .control, .report, .view, .claim, .output, .resized, .ended:
             surface.close()
         }
@@ -205,7 +212,7 @@ final class Session {
             input.write(frame.payload)
         case .resize:
             guard let size = try? WindowSize(bytes: frame.payload) else { return viewer.connection.close() }
-            apply(ownership.resize(client, to: size))
+            apply(ownership.resize(client, to: size.bounded))
         case .claim:
             apply(ownership.claim(client))
         case .attach, .control, .report, .view, .output, .resized, .ended:

@@ -85,6 +85,11 @@ terminal writes a focus report by itself, and that reads as typing. The size
 stays as it is when its owner leaves. A viewer that only observes never owns
 it, and nothing it sends is taken.
 
+No client sizes a session past 2000 columns by 1000 rows: whatever it asks,
+beamd takes it as that. A size can be written as 65535 by 65535 and beamd's
+terminal keeps eight bytes a cell, so the grid one client asked for would
+otherwise cost every session its beamd.
+
 A pane's terminal is live while its grid, columns and rows, is the session's.
 Otherwise it is held: sent nothing, and nothing it writes is taken. When the
 sizes meet again it is given the screen, as on an attach. A viewer is always
