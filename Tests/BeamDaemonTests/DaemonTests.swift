@@ -387,6 +387,35 @@ struct DaemonTests {
         }
     }
 
+    // A viewer that has stopped reading holds nothing but beamd itself: the
+    // session is over for everyone else, and beamd stays until the viewer
+    // has taken the last of the output.
+    @Test func aSessionEndsUnderAViewerThatHasStoppedReadingAndBeamdStaysForIt() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let viewer = try beamd.viewer(ViewRequest(pane: id, size: phone))
+            await viewer.wait(for: "the session's screen") { viewer.viewed.contains("ready") }
+            viewer.pause()
+            // More than a socket holds. Nobody else is connected, so the
+            // viewer is all beamd has left once the pane has been let go.
+            pane.type("head -c 300000 /dev/zero | tr '\\0' x; echo; echo la''st; exit\n")
+            await pane.wait(for: "its session to end") { pane.isClosed }
+            #expect(beamd.idle.count == 0)
+            #expect(!viewer.isClosed)
+            let beam = try beamd.control()
+            await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
+            #expect(sessions(in: beam) == [])
+
+            beam.close()
+            viewer.resume()
+            await viewer.wait(for: "to be let go") { viewer.isClosed }
+            #expect(viewer.viewed.hasSuffix("last\r\n"))
+            #expect(viewer.events.last == .ended)
+            await beamd.idle.wait(for: "beamd to have nothing left") { beamd.idle.count > 0 }
+        }
+    }
+
     /// A connection that watches, and a pane whose session it has heard start.
     private func watched(_ beamd: Beamd, _ id: Pane.ID) async throws -> (watcher: Peer, pane: Peer)? {
         let watcher = try beamd.control()

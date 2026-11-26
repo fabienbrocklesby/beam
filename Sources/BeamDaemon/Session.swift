@@ -57,9 +57,14 @@ final class Session {
     var paneColors: TerminalColors? {
         didSet { takeOwnersColors() }
     }
-    /// Once, after the shell has exited and every client has taken the last
-    /// of its output.
+    /// Once, after the shell has exited and the pane's terminal has taken
+    /// the last of its output.
     var onEnd: (() -> Void)?
+    /// Each viewer still attached as the shell exits, once it has been sent
+    /// the last of the output and told of the end. It is nothing of the
+    /// session's after that: whoever takes it keeps it, and lets it go when
+    /// it has taken what it was sent (`closeAfterSending`).
+    var onViewerDismissed: ((Connection) -> Void)?
     /// Each time its size, who owns it, its title or its folder may have
     /// changed. A title or a folder changes while output is being taken, so
     /// nothing called from here may reach back into the session.
@@ -341,7 +346,10 @@ final class Session {
 
     /// The shell has exited: what it printed last still reaches the
     /// terminal and every live client, a viewer is told, and then each
-    /// client is let go, which closes a pane.
+    /// client is let go, which closes a pane. The end waits for the pane's
+    /// terminal alone. A viewer is never worth a stall, and one that has
+    /// stopped reading would hold the session listed for as long as it
+    /// stayed connected.
     private func end() {
         guard !ended else { return }
         ended = true
@@ -355,22 +363,21 @@ final class Session {
         var status: Int32 = 0
         waitpid(pty.process, &status, 0)
         Logger.daemon.info("session \(self.pane, privacy: .public) ended, status \(status)")
-        for viewer in viewers.values { viewer.connection.send(ViewEvent.ended.frame.bytes) }
-        // Whoever is still here after that. Each is held until it closes:
-        // nothing else keeps it, and it must live until it has taken the
-        // last of the output.
-        let clients = [surface].compactMap { $0 } + viewers.values.map(\.connection)
-        var open = clients.count
-        guard open > 0 else {
+        let dismissed = viewers.values.map(\.connection)
+        viewers = [:]
+        for viewer in dismissed {
+            viewer.send(ViewEvent.ended.frame.bytes)
+            viewer.onFrame = nil
+            viewer.onClose = nil
+            onViewerDismissed?(viewer)
+        }
+        // The pane's terminal is held until it closes: nothing else keeps
+        // it, and it must live until it has taken the last of the output.
+        guard let surface else {
             onEnd?()
             return
         }
-        for client in clients {
-            client.onClose = { [weak self] in
-                open -= 1
-                if open == 0 { self?.onEnd?() }
-            }
-            client.closeAfterSending()
-        }
+        surface.onClose = { [weak self] in self?.onEnd?() }
+        surface.closeAfterSending()
     }
 }

@@ -162,6 +162,10 @@ shell exits on its own, beamd reaps it and closes the attach connection,
 beam-attach exits, and the pane closes as usual. A viewer is sent `ended`
 first, so it can tell the end from a connection that dropped. A client that
 was being sent output is sent the last of it before its connection closes.
+The end waits for the pane's terminal alone. A viewer that has not taken the
+last of the output is kept until it has, or hangs up, and the session is over
+and no longer listed meanwhile: one that has stopped reading holds nothing but
+beamd itself.
 
 **Restore.** Beam asks beamd for its live sessions before rebuilding panes.
 A pane with a live session attaches with no initial input. A pane without one

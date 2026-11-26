@@ -36,6 +36,9 @@ final class Daemon {
     /// Connections that have not yet said what they are for, by descriptor.
     private var connections: [Int32: Connection] = [:]
     private var controls: [ObjectIdentifier: Control] = [:]
+    /// Viewers of sessions that have ended, each kept until it has taken the
+    /// last of what it was sent, so beamd does not go from under one.
+    private var leaving: [ObjectIdentifier: Connection] = [:]
     private var reports = AgentReports()
     /// The colours of Beam's theme, once Beam has given them, for every
     /// session's pane.
@@ -180,8 +183,21 @@ final class Daemon {
             send(.ended(pane: pane), to: watchers)
             checkIdle()
         }
+        session.onViewerDismissed = { [weak self] viewer in self?.letGo(viewer) }
         sessions[pane] = Running(session: session)
         return session
+    }
+
+    /// Keeps a viewer whose session has ended until it has taken the last of
+    /// the output, or hangs up.
+    private func letGo(_ viewer: Connection) {
+        let id = ObjectIdentifier(viewer)
+        leaving[id] = viewer
+        viewer.onClose = { [weak self] in
+            self?.leaving[id] = nil
+            self?.checkIdle()
+        }
+        viewer.closeAfterSending()
     }
 
     /// A session as `list` and the connections that watch are given it.
@@ -287,7 +303,7 @@ final class Daemon {
     }
 
     private func checkIdle() {
-        guard sessions.isEmpty, connections.isEmpty, controls.isEmpty else { return }
+        guard sessions.isEmpty, connections.isEmpty, controls.isEmpty, leaving.isEmpty else { return }
         onIdle?()
     }
 }

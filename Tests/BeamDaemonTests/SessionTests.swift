@@ -30,6 +30,13 @@ struct SessionTests {
         session.onChange = { changes.mark() }
         let (ended, end) = AsyncStream.makeStream(of: Void.self)
         session.onEnd = { end.yield() }
+        // As beamd does: a viewer is kept until it has taken the last of
+        // what it was sent.
+        var dismissed: [Connection] = []
+        session.onViewerDismissed = { viewer in
+            dismissed.append(viewer)
+            viewer.closeAfterSending()
+        }
         var failure: (any Error)?
         do {
             try await body(session, changes)
@@ -459,6 +466,37 @@ struct SessionTests {
         }
     }
 
+    // A viewer is never worth a stall, at the end as before it. One that has
+    // stopped reading and stays connected is told and handed on, and the
+    // session is over without it.
+    @Test func aViewerThatHasStoppedReadingDoesNotHoldTheSessionsEnd() async throws {
+        let shell = try TestShell()
+        defer { shell.remove() }
+        let session = try Session(
+            pane: Pane.ID(), size: mac, environment: shell.environment, directory: shell.home.path)
+        let ended = Changes()
+        var dismissed: [Connection] = []
+        session.onViewerDismissed = { dismissed.append($0) }
+        session.onEnd = { ended.mark() }
+        let pane = try await pane(of: session)
+        let viewer = try await viewer(of: session)
+        viewer.pause()
+        // More than a socket holds, so the viewer still has it to take when
+        // the shell exits.
+        pane.type("head -c 300000 /dev/zero | tr '\\0' x; echo; echo la''st; exit\n")
+        await pane.wait(for: "to be let go") { pane.isClosed }
+        guard await ended.wait(for: "the session to end", until: { ended.count > 0 }) else { return }
+        #expect(!viewer.isClosed)
+        #expect(dismissed.count == 1)
+
+        // Whoever took it lets it go once it has taken the last of the output.
+        for connection in dismissed { connection.closeAfterSending() }
+        viewer.resume()
+        await viewer.wait(for: "to be let go") { viewer.isClosed }
+        #expect(viewer.viewed.hasSuffix("last\r\n"))
+        #expect(viewer.events.last == .ended)
+    }
+
     // A pane can close in the instant after it opens, and a client can end
     // what it has just made: before the shell leads a process group of its
     // own there is no group to hang up, and a hang up sent to one is lost.
@@ -497,7 +535,7 @@ struct SessionTests {
             let viewer = try await viewer(of: session)
             // More than a socket holds, still to be taken by the pane when
             // it is held and by the viewer when the shell exits, so the end
-            // waits for both.
+            // waits and neither has been let go.
             pane.pause()
             pane.type("head -c 300000 /dev/zero | tr '\\0' x; echo; echo fi''lled\n")
             await viewer.wait(for: "the pane's output") { viewer.viewed.contains("filled\r\n") }
