@@ -222,7 +222,10 @@ nobody does), and whether `create` made it.
   owner.
 - `changed` is sent a turn of the main queue after the change, and only when
   the listing differs from the one last announced: an agent animating its
-  title is announced as where it came to rest.
+  title is announced as where it came to rest. A connection that has not
+  taken what it was sent is sent no `changed` until it has, and then one for
+  each session that changed meanwhile, as it is listed by then. So a
+  `changed` is always the latest listing, and never every step on the way.
 
 **Clients of different ages.** The beamd of an older Beam.app keeps running
 after an update, and each side hangs up on a message it cannot read. So no

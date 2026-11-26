@@ -29,6 +29,9 @@ final class Daemon {
         let connection: Connection
         /// Whether it asked to hear sessions start, change and end.
         var watches = false
+        /// The sessions that changed while it still had events to take. It
+        /// is told where each came to rest once it has taken them.
+        var behindOn: Set<Pane.ID> = []
     }
 
     private let listener: any DispatchSourceRead
@@ -217,14 +220,37 @@ final class Daemon {
     }
 
     /// Tells the connections that watch how `pane`'s session is listed now,
-    /// unless that is what they were last told.
+    /// unless that is what they were last told. One that has not taken what
+    /// it was sent is told later, and once: a title changes for as long as
+    /// an agent works, and what waited for a watcher that had stopped
+    /// reading would have no bound.
     private func announceChange(of pane: Pane.ID) {
         // Before its start is announced, a change is part of the start.
         guard let running = sessions[pane], let announced = running.announced else { return }
         let listed = listing(pane, running)
         guard listed != announced else { return }
         sessions[pane]?.announced = listed
-        send(.changed(listed), to: watchers)
+        var current: [Connection] = []
+        for (id, control) in controls where control.watches {
+            if control.connection.pendingCount > 0 {
+                controls[id]?.behindOn.insert(pane)
+            } else {
+                current.append(control.connection)
+            }
+        }
+        send(.changed(listed), to: current)
+    }
+
+    /// Tells a connection that has taken everything it was sent where each
+    /// session that changed meanwhile came to rest.
+    private func catchUp(_ id: ObjectIdentifier) {
+        guard let control = controls[id], !control.behindOn.isEmpty else { return }
+        // First: sending drains, which comes back through here.
+        controls[id]?.behindOn = []
+        for pane in control.behindOn {
+            guard let listed = sessions[pane]?.announced else { continue }
+            send(.changed(listed), to: [control.connection])
+        }
     }
 
     // MARK: Control connections
@@ -242,6 +268,7 @@ final class Daemon {
             self?.controls[id] = nil
             self?.checkIdle()
         }
+        connection.onDrain = { [weak self] in self?.catchUp(id) }
         receive(frame, from: connection)
     }
 

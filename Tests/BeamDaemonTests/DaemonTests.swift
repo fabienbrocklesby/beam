@@ -452,6 +452,44 @@ struct DaemonTests {
         }
     }
 
+    // An agent animates its title for as long as it works, and a watcher
+    // that has stopped reading would be owed an event for every turn of it.
+    // It is owed where the session came to rest, once it has taken what it
+    // was sent.
+    @Test func aWatcherThatIsBehindIsToldOnlyWhereASessionCameToRest() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            guard let (behind, pane) = try await watched(beamd, id) else { return }
+            let reading = try beamd.control()
+            try reading.send(.watch)
+            behind.pause()
+            // Far more than a socket holds, so beamd has events for it waiting.
+            let filler = AgentReport(
+                pane: id, agent: .claude, event: .waiting(message: String(repeating: "x", count: 4096)))
+            for _ in 0..<60 { try beamd.report(filler) }
+            let reports = { (peer: Peer) in peer.controlEvents.count { if case .report = $0 { true } else { false } } }
+            guard await reading.wait(for: "the reports", until: { reports(reading) == 60 }) else { return }
+
+            let titles = { (peer: Peer) in
+                peer.controlEvents.compactMap { event -> String? in
+                    guard case .changed(let session) = event else { return nil }
+                    return session.title
+                }
+            }
+            for title in ["one", "two", "three"] {
+                pane.type("printf '\\033]2;\(title)\\033\\\\'\n")
+                guard await reading.wait(for: "the title \(title)", until: { titles(reading).last == title })
+                else { return }
+            }
+            #expect(titles(reading) == ["one", "two", "three"])
+
+            behind.resume()
+            await behind.wait(for: "where the session came to rest") { titles(behind).last == "three" }
+            #expect(reports(behind) == 60)
+            #expect(titles(behind) == ["three"])
+        }
+    }
+
     // A shell sets its title at every prompt, mostly to what it already is,
     // and what an agent reports is passed on as it comes. Neither is news of
     // the session.
