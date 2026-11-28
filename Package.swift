@@ -117,7 +117,8 @@ let package = Package(
         ),
         .testTarget(
             name: "BeamServeTests",
-            dependencies: ["BeamServe", "BeamCore", "BeamProtocol"],
+            // beamd too, so streams are served from a real one.
+            dependencies: ["BeamServe", "BeamDaemon", "BeamCore", "BeamProtocol"],
             swiftSettings: strict
         ),
         // The beamd code that calls libghostty-vt, so these run it for real.

@@ -93,4 +93,36 @@ final class TestDevice {
     func send(_ frame: DaemonFrame, on stream: UInt32) throws -> [UInt8] {
         try wire(StreamFrame.data(splitting: frame.bytes, on: stream))
     }
+
+    /// Closes `stream`, and gives what to send.
+    func close(_ stream: UInt32) throws -> [UInt8] {
+        guard let closing = table.close(stream) else { throw Failure.noStream }
+        return try wire([closing])
+    }
+
+    /// The frames that have arrived whole on `stream`.
+    func frames(on stream: UInt32) -> [DaemonFrame] {
+        events.compactMap { event in
+            guard case .frame(stream, let frame) = event else { return nil }
+            return frame
+        }
+    }
+
+    /// What the session printed, as the view on `stream` was sent it.
+    func output(on stream: UInt32) -> [UInt8] {
+        frames(on: stream).flatMap { frame -> [UInt8] in
+            guard case .output(let bytes) = try? ViewEvent(frame) else { return [] }
+            return bytes
+        }
+    }
+
+    func text(on stream: UInt32) -> String {
+        String(decoding: output(on: stream), as: UTF8.self)
+    }
+
+    /// How many bytes of the view on `stream` it holds: what it would say
+    /// to have the view go on from there.
+    func held(on stream: UInt32) -> UInt64 {
+        frames(on: stream).reduce(0) { $0 + UInt64($1.byteCount) }
+    }
 }

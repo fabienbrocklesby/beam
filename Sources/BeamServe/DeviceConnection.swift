@@ -64,6 +64,16 @@ final class DeviceConnection {
             })
     }
 
+    /// Sends `frame` on `stream`, if the stream is open.
+    func send(_ frame: DaemonFrame, on stream: UInt32) {
+        send(link.send(frame, on: stream))
+    }
+
+    /// Closes `stream` and tells the device, if it is open.
+    func close(_ stream: UInt32) {
+        send(link.close(stream))
+    }
+
     /// Closes once the device has been passed everything sent, so one that
     /// is refused hears why first.
     func closeAfterSending() {

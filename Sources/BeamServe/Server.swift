@@ -22,12 +22,18 @@ final class Server {
         /// Channels one device keeps. A phone that locks leaves one behind
         /// each time, and the host hears late, so past it the oldest goes.
         var channels = 4
+        /// How long a view is kept for a device whose connection has gone.
+        /// A phone that locks loses its connection, and is most often back
+        /// within a few minutes.
+        var kept: TimeInterval = 300
     }
 
     private let key: NoiseHandshake.PrivateKey
     private let listener: NWListener
     private let limits: Limits
     private let save: (PairedDevices) -> Void
+    /// beamd's socket, which streams are served from.
+    private let daemon: String
     /// False when the list of devices could not be read. Nobody can then
     /// pair, so the list never changes and nothing is written in its place:
     /// a new list written over one that did not read would unpair every
@@ -39,20 +45,22 @@ final class Server {
     private var waiting: [ObjectIdentifier] = []
     /// Those confirmed, oldest first.
     private var confirmed: [ObjectIdentifier] = []
+    private var views: [RemoteView.Key: RemoteView] = [:]
     /// Once it listens, with its port.
     var onReady: ((UInt16) -> Void)?
     /// Each time the devices or the code on show may have changed.
     var onChange: (() -> Void)?
 
-    /// Serves `listener`, answering as `key`. `devices` is the list as it
-    /// was read, nil when it could not be, and `save` is handed the list
-    /// each time it changes.
+    /// Serves `listener`, answering as `key`, and streams from the beamd at
+    /// `daemon`. `devices` is the list as it was read, nil when it could not
+    /// be, and `save` is handed the list each time it changes.
     init(
-        key: NoiseHandshake.PrivateKey, devices: PairedDevices?, listener: NWListener, limits: Limits = Limits(),
-        save: @escaping (PairedDevices) -> Void
+        key: NoiseHandshake.PrivateKey, devices: PairedDevices?, listener: NWListener, daemon: String,
+        limits: Limits = Limits(), save: @escaping (PairedDevices) -> Void
     ) {
         self.key = key
         self.listener = listener
+        self.daemon = daemon
         self.limits = limits
         self.save = save
         listWasRead = devices != nil
@@ -77,6 +85,7 @@ final class Server {
     func stop() {
         listener.cancel()
         for connection in connections.values { connection.close() }
+        for view in views.values { view.end() }
     }
 
     /// Starts showing a new code. Nil when the list of devices could not be
@@ -100,6 +109,9 @@ final class Server {
         changed()
         for connection in connections.values where connection.link.device.map(Self.bytes) == Self.bytes(device) {
             connection.close()
+        }
+        for (key, view) in views where key.device == Self.bytes(device) {
+            view.end()
         }
     }
 
@@ -129,10 +141,9 @@ final class Server {
             guard let self, let connection else { return }
             receive(bytes, from: connection)
         }
-        connection.onClose = { [weak self] in
-            self?.connections[id] = nil
-            self?.waiting.removeAll { $0 == id }
-            self?.confirmed.removeAll { $0 == id }
+        connection.onClose = { [weak self, weak connection] in
+            guard let self, let connection else { return }
+            closed(connection)
         }
         connection.setDeadline(limits.confirmation)
         connection.start()
@@ -148,12 +159,63 @@ final class Server {
             confirm(connection, as: device)
         }
         for event in step.events {
-            // No stream is served yet, so each is closed as it opens.
-            guard case .opened(let stream, _) = event else { continue }
-            connection.send(connection.link.close(stream))
+            switch event {
+            case .opened(let stream, let frame):
+                open(stream, with: frame, on: connection)
+            case .frame(let stream, let frame):
+                view(on: connection, stream: stream)?.forward(frame)
+            case .closed(let stream):
+                // On purpose: the device is done with it.
+                view(on: connection, stream: stream)?.end()
+            }
         }
         if step.isOver {
             connection.closeAfterSending()
+        }
+    }
+
+    /// Its views are kept for the device to come back to.
+    private func closed(_ connection: DeviceConnection) {
+        let id = ObjectIdentifier(connection)
+        connections[id] = nil
+        waiting.removeAll { $0 == id }
+        confirmed.removeAll { $0 == id }
+        for view in views.values where view.isShown(on: connection) {
+            view.hide()
+        }
+    }
+
+    private func view(on connection: DeviceConnection, stream: UInt32) -> RemoteView? {
+        views.values.first { $0.isShown(on: connection, stream: stream) }
+    }
+
+    /// A stream's first frame says what it is.
+    private func open(_ stream: UInt32, with frame: DaemonFrame, on connection: DeviceConnection) {
+        guard frame.kind == .view, let device = connection.link.device,
+            let request = try? frame.decode(ViewRequest.self)
+        else { return connection.close(stream) }
+        let key = RemoteView.Key(device: Self.bytes(device), pane: request.pane)
+        if let kept = views[key] {
+            if let offset = request.offset, let owed = kept.buffer.frames(after: offset) {
+                kept.show(on: connection, stream: stream, owed: owed)
+                kept.resize(to: request.size)
+                return
+            }
+            kept.end()
+        }
+        do {
+            let view = try RemoteView(path: daemon, opening: frame, request: request, kept: limits.kept)
+            view.onEnd = { [weak self, weak view] in
+                guard let self, let view, views[key] === view else { return }
+                views[key] = nil
+            }
+            views[key] = view
+            view.show(on: connection, stream: stream)
+        } catch {
+            // No beamd runs, so the pane has no session, and the device is
+            // told as beamd would tell it.
+            connection.send(ViewEvent.ended.frame, on: stream)
+            connection.close(stream)
         }
     }
 
