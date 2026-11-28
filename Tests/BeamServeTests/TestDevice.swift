@@ -21,6 +21,9 @@ final class TestDevice {
     private(set) var reply: HostReply?
     /// Everything its streams have heard.
     private(set) var events: [StreamTable.Event] = []
+    /// What the session printed, as each view was sent it, kept as it
+    /// arrives: a view can be sent megabytes.
+    private var outputs: [UInt32: [UInt8]] = [:]
     /// Set once the host sent something that did not open or made no sense.
     private(set) var isBroken = false
 
@@ -56,8 +59,16 @@ final class TestDevice {
                     isBroken = true
                     return
                 }
-                events += table.receive(frame).events
+                hear(table.receive(frame).events)
             }
+        }
+    }
+
+    private func hear(_ heard: [StreamTable.Event]) {
+        events += heard
+        for case .frame(let stream, let frame) in heard {
+            guard case .output(let bytes) = try? ViewEvent(frame) else { continue }
+            outputs[stream, default: []] += bytes
         }
     }
 
@@ -110,10 +121,7 @@ final class TestDevice {
 
     /// What the session printed, as the view on `stream` was sent it.
     func output(on stream: UInt32) -> [UInt8] {
-        frames(on: stream).flatMap { frame -> [UInt8] in
-            guard case .output(let bytes) = try? ViewEvent(frame) else { return [] }
-            return bytes
-        }
+        outputs[stream] ?? []
     }
 
     func text(on stream: UInt32) -> String {

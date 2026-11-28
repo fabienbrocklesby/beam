@@ -26,6 +26,14 @@ final class Server {
         /// A phone that locks loses its connection, and is most often back
         /// within a few minutes.
         var kept: TimeInterval = 300
+        /// Bytes one stream may have waiting to be sent before it is
+        /// closed. Past what a view's buffer holds, its device would come
+        /// back to a new view in any case.
+        var inFlight = ResumeBuffer.defaultCapacity
+        /// Bytes waiting to be sent on one connection past which it is not
+        /// read until they go, so a device that takes no answers cannot have
+        /// the host pile them up. About one read's worth.
+        var unsent = 64 << 10
     }
 
     private let key: NoiseHandshake.PrivateKey
@@ -133,7 +141,7 @@ final class Server {
     }
 
     private func accept(_ accepted: NWConnection) {
-        let connection = DeviceConnection(accepted, link: DeviceLink(key: key))
+        let connection = DeviceConnection(accepted, link: DeviceLink(key: key), readLimit: limits.unsent)
         let id = ObjectIdentifier(connection)
         connections[id] = connection
         waiting.append(id)
@@ -204,7 +212,7 @@ final class Server {
             kept.end()
         }
         do {
-            let view = try RemoteView(path: daemon, opening: frame, request: request, kept: limits.kept)
+            let view = try RemoteView(path: daemon, opening: frame, request: request, limits: limits)
             view.onEnd = { [weak self, weak view] in
                 guard let self, let view, views[key] === view else { return }
                 views[key] = nil

@@ -12,6 +12,10 @@ final class TestSocket {
     private var taken = 0
     /// Set once the server has hung up and all sent before that is read.
     private(set) var isClosed = false
+    /// Whether it asks for what arrives. One that does not leaves it to
+    /// pile up in the network, as a device that has stopped reading does.
+    private var reads = true
+    private var asking = false
     private let changes = Changes()
 
     init(port: UInt16) {
@@ -49,6 +53,16 @@ final class TestSocket {
         connection.cancel()
     }
 
+    /// Stops reading. What is already asked for may still arrive.
+    func pause() {
+        reads = false
+    }
+
+    func resume() {
+        reads = true
+        ask()
+    }
+
     /// Whether `condition` came to hold. Gives up once the server has hung
     /// up without it.
     @discardableResult
@@ -59,7 +73,8 @@ final class TestSocket {
     }
 
     private func ask() {
-        guard !isClosed else { return }
+        guard !isClosed, reads, !asking else { return }
+        asking = true
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) {
             [weak self] content, _, isComplete, error in
             MainActor.assumeIsolated { self?.took(content, isOver: isComplete || error != nil) }
@@ -67,6 +82,7 @@ final class TestSocket {
     }
 
     private func took(_ content: Data?, isOver: Bool) {
+        asking = false
         if let content { received += content }
         if isOver {
             ended()

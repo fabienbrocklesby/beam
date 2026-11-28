@@ -3,12 +3,21 @@ import Foundation
 import Network
 
 /// One device's connection to beam-serve: its socket, and the link that
-/// makes sense of what arrives on it. It reads one piece at a time.
+/// makes sense of what arrives on it. It reads one piece at a time, and
+/// asks for no more while over `readLimit` waits to be sent: `NWConnection`
+/// queues without limit, and what a device asks for is answered. The read
+/// already asked for still arrives, so a device that takes nothing has one
+/// more read taken, and then none.
 final class DeviceConnection {
     let link: DeviceLink
     private let connection: NWConnection
+    private let readLimit: Int
     /// Bytes handed to the network that it has not yet passed on.
     private var unsentCount = 0
+    /// Those of them sent on each stream.
+    private var unsentOnStream: [UInt32: Int] = [:]
+    /// Set while it does not read, until the device has taken enough.
+    private var isHeldBack = false
     private var closesWhenSent = false
     private var isClosed = false
     private var deadline: (any DispatchSourceTimer)?
@@ -17,9 +26,10 @@ final class DeviceConnection {
     /// Once, however it ends.
     var onClose: (() -> Void)?
 
-    init(_ connection: NWConnection, link: DeviceLink) {
+    init(_ connection: NWConnection, link: DeviceLink, readLimit: Int) {
         self.connection = connection
         self.link = link
+        self.readLimit = readLimit
     }
 
     /// Starts reading. Its handlers run on the main queue.
@@ -54,23 +64,22 @@ final class DeviceConnection {
     }
 
     func send(_ bytes: [UInt8]) {
-        guard !isClosed, !bytes.isEmpty else { return }
-        unsentCount += bytes.count
-        let count = bytes.count
-        connection.send(
-            content: Data(bytes),
-            completion: .contentProcessed { [weak self] error in
-                MainActor.assumeIsolated { self?.sent(count, failed: error != nil) }
-            })
+        send(bytes, on: nil)
     }
 
     /// Sends `frame` on `stream`, if the stream is open.
     func send(_ frame: DaemonFrame, on stream: UInt32) {
-        send(link.send(frame, on: stream))
+        send(link.send(frame, on: stream), on: stream)
+    }
+
+    /// Bytes sent on `stream` that the network has not yet passed on.
+    func unsentCount(on stream: UInt32) -> Int {
+        unsentOnStream[stream] ?? 0
     }
 
     /// Closes `stream` and tells the device, if it is open.
     func close(_ stream: UInt32) {
+        unsentOnStream[stream] = nil
         send(link.close(stream))
     }
 
@@ -94,10 +103,27 @@ final class DeviceConnection {
         onClose?()
     }
 
-    private func sent(_ count: Int, failed: Bool) {
+    private func send(_ bytes: [UInt8], on stream: UInt32?) {
+        guard !isClosed, !bytes.isEmpty else { return }
+        let count = bytes.count
+        unsentCount += count
+        if let stream { unsentOnStream[stream, default: 0] += count }
+        connection.send(
+            content: Data(bytes),
+            completion: .contentProcessed { [weak self] error in
+                MainActor.assumeIsolated { self?.sent(count, on: stream, failed: error != nil) }
+            })
+    }
+
+    private func sent(_ count: Int, on stream: UInt32?, failed: Bool) {
         unsentCount -= count
+        if let stream { unsentOnStream[stream]? -= count }
         guard !isClosed else { return }
-        if failed || (closesWhenSent && unsentCount == 0) { close() }
+        if failed || (closesWhenSent && unsentCount == 0) { return close() }
+        if isHeldBack, unsentCount <= readLimit {
+            isHeldBack = false
+            read()
+        }
     }
 
     private func read() {
@@ -112,6 +138,10 @@ final class DeviceConnection {
         if let content, !content.isEmpty { onBytes?(Array(content)) }
         guard !isClosed, !closesWhenSent else { return }
         if isOver { return close() }
+        guard unsentCount <= readLimit else {
+            isHeldBack = true
+            return
+        }
         read()
     }
 }

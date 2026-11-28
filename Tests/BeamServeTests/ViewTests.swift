@@ -13,6 +13,8 @@ struct ViewTests {
     typealias Key = NoiseHandshake.PrivateKey
 
     private let phoneSize = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
+    /// As a phone asks: what it will show, not all there is.
+    private let scrollback = 100
 
     /// A device of `key`, confirmed by opening a view of `pane`, which has
     /// shown the shell's start. Nil when either did not happen, which is
@@ -20,7 +22,8 @@ struct ViewTests {
     private func viewing(
         _ pane: PaneID, as key: Key, on host: TestHost, offset: UInt64? = nil
     ) async throws -> (device: TestDevice, socket: TestSocket, stream: UInt32)? {
-        let request = try DaemonFrame(.view, encoding: ViewRequest(pane: pane, size: phoneSize, offset: offset))
+        let request = try DaemonFrame(
+            .view, encoding: ViewRequest(pane: pane, size: phoneSize, scrollback: scrollback, offset: offset))
         guard let (device, socket) = try await host.confirmed(key, opening: request) else {
             Issue.record("the device was not let in")
             return nil
@@ -34,15 +37,20 @@ struct ViewTests {
         return shown ? (device, socket, stream) : nil
     }
 
-    /// Waits until the view on `stream` has printed `text`.
+    /// Waits until the view on `stream` has printed `text`. Looks only at
+    /// what is new each time: a view can be sent megabytes.
     @discardableResult
     private func see(
         _ text: String, on stream: UInt32, of device: TestDevice, through socket: TestSocket,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> Bool {
-        await socket.wait(for: "\"\(text)\"", sourceLocation: sourceLocation) {
+        let wanted = Array(text.utf8)
+        var looked = 0
+        return await socket.wait(for: "\"\(text)\"", sourceLocation: sourceLocation) {
             device.receive(socket.take())
-            return device.text(on: stream).contains(text)
+            let output = device.output(on: stream)
+            defer { looked = output.count }
+            return output[max(0, looked - wanted.count)...].firstRange(of: wanted) != nil
         }
     }
 
@@ -139,7 +147,8 @@ struct ViewTests {
                 let held = device.held(on: view)
                 socket.send(try device.close(view))
 
-                let request = try DaemonFrame(.view, encoding: ViewRequest(pane: pane, size: phoneSize, offset: held))
+                let request = try DaemonFrame(
+                    .view, encoding: ViewRequest(pane: pane, size: phoneSize, scrollback: scrollback, offset: held))
                 let (again, bytes) = try device.open(with: request)
                 socket.send(bytes)
                 await see("ready", on: again, of: device, through: socket)
@@ -164,6 +173,87 @@ struct ViewTests {
                 else { return }
                 await see("ready", on: view, of: back, through: socket)
                 #expect(back.output(on: view).starts(with: ReplaySequence.reset))
+            }
+        }
+    }
+
+    // MARK: Falling behind
+
+    /// Prints megabytes and then `done`: far more than the network holds
+    /// for a device that does not read.
+    private let flood = "head -c 3000000 /dev/zero | tr '\\0' y; echo; echo done\n"
+
+    // A device that far behind would come back to a new view in any case,
+    // and the screen is less to send than what it missed.
+    @Test func aViewOfADeviceThatStopsReadingIsClosedAndHoldsNothingUp() async throws {
+        let phone = Key()
+        let tablet = Key()
+        try await withBeamd { beamd in
+            let pane = try await beamd.session()
+            try await withHost(devices: paired(phone, tablet), beamd: beamd) { host in
+                guard let (device, socket, view) = try await viewing(pane, as: phone, on: host) else { return }
+                await see("ready", on: view, of: device, through: socket)
+                try type(flood, on: view, of: device, through: socket)
+                socket.pause()
+
+                // The session goes on meanwhile.
+                guard let (other, otherSocket, otherView) = try await viewing(pane, as: tablet, on: host) else {
+                    return
+                }
+                await see("done", on: otherView, of: other, through: otherSocket)
+
+                socket.resume()
+                await socket.wait(for: "the view to close") {
+                    device.receive(socket.take())
+                    return device.events.contains(.closed(view))
+                }
+                #expect(device.output(on: view).count < 3_000_000)
+                #expect(!socket.isClosed)
+
+                let request = try DaemonFrame(
+                    .view,
+                    encoding: ViewRequest(
+                        pane: pane, size: phoneSize, scrollback: scrollback, offset: device.held(on: view)))
+                let (again, bytes) = try device.open(with: request)
+                socket.send(bytes)
+                await see("done", on: again, of: device, through: socket)
+                #expect(device.output(on: again).starts(with: ReplaySequence.reset))
+            }
+        }
+    }
+
+    // What a device asks for is answered, so one that took no answers and
+    // was still read could have the host hold answers without end.
+    @Test func aDeviceThatStopsReadingIsNotReadUntilItCatchesUp() async throws {
+        let phone = Key()
+        let tablet = Key()
+        var limits = Server.Limits()
+        limits.inFlight = .max
+        try await withBeamd { beamd in
+            let pane = try await beamd.session()
+            try await withHost(devices: paired(phone, tablet), limits: limits, beamd: beamd) { host in
+                guard let (device, socket, view) = try await viewing(pane, as: phone, on: host) else { return }
+                await see("ready", on: view, of: device, through: socket)
+                try type(flood, on: view, of: device, through: socket)
+                socket.pause()
+
+                guard let (other, otherSocket, otherView) = try await viewing(pane, as: tablet, on: host) else {
+                    return
+                }
+                await see("done", on: otherView, of: other, through: otherSocket)
+                // The read the host had already asked for.
+                try type("echo first\n", on: view, of: device, through: socket)
+                await see("first", on: otherView, of: other, through: otherSocket)
+                try type("echo typed\n", on: view, of: device, through: socket)
+                // Typed after the phone's line, and seen only once the
+                // session has run what came before it.
+                try type("echo clock\n", on: otherView, of: other, through: otherSocket)
+                await see("clock", on: otherView, of: other, through: otherSocket)
+                #expect(!other.text(on: otherView).contains("typed"))
+
+                socket.resume()
+                await see("clock", on: view, of: device, through: socket)
+                await see("typed", on: otherView, of: other, through: otherSocket)
             }
         }
     }
