@@ -22,7 +22,7 @@ final class Session {
 
     /// A client that draws the session at the session's size.
     private struct Viewer {
-        let connection: Connection
+        let connection: DaemonConnection
         let request: ViewRequest
         /// The size, and whether it owns it, as it was last told.
         var told: ViewEvent?
@@ -48,7 +48,7 @@ final class Session {
     /// here, so its identity stands for nothing else.
     private var ownership: SizeOwnership<Client>
     /// The pane's own terminal, through beam-attach.
-    private var surface: Connection?
+    private var surface: DaemonConnection?
     private var viewers: [Client: Viewer] = [:]
     /// Where its shell is: where it last said it was on this machine, else
     /// where it started.
@@ -64,7 +64,7 @@ final class Session {
     /// the last of the output and told of the end. It is nothing of the
     /// session's after that: whoever takes it keeps it, and lets it go when
     /// it has taken what it was sent (`closeAfterSending`).
-    var onViewerDismissed: ((Connection) -> Void)?
+    var onViewerDismissed: ((DaemonConnection) -> Void)?
     /// Each time its size, who owns it, its title or its folder may have
     /// changed. A title or a folder changes while output is being taken, so
     /// nothing called from here may reach back into the session.
@@ -139,7 +139,7 @@ final class Session {
     /// Attaches the pane's own terminal: given the screen, then the session's
     /// bytes as they are, for as long as its grid is the session's. A
     /// terminal already attached is let go: the newer one wins.
-    func attach(_ connection: Connection, size: WindowSize) {
+    func attach(_ connection: DaemonConnection, size: WindowSize) {
         guard !ended else { return connection.close() }
         surface?.close()
         surface = connection
@@ -152,7 +152,7 @@ final class Session {
 
     /// Attaches a viewer: told the size, given the screen, then sent the
     /// session's output and every change of size, in order.
-    func attach(_ connection: Connection, viewing request: ViewRequest) {
+    func attach(_ connection: DaemonConnection, viewing request: ViewRequest) {
         guard !ended else {
             connection.send(ViewEvent.ended.frame.bytes)
             return connection.closeAfterSending()

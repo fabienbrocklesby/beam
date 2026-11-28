@@ -1,12 +1,12 @@
-import BeamCore
 import BeamProtocol
 import Darwin
 import Dispatch
-import os
 
-/// One client of beamd's socket, read as `DaemonFrame`s and written as raw
-/// bytes.
-final class Connection {
+/// One connection on beamd's socket, read as `DaemonFrame`s and written as
+/// raw bytes: beamd's end of a client's, or a client's end of beamd's. Runs
+/// on the main queue.
+@MainActor
+public final class DaemonConnection {
     private let descriptor: WatchedDescriptor
     private let source: any DispatchSourceRead
     private let writer: Writer
@@ -14,11 +14,15 @@ final class Connection {
     private var reading = true
     private var closed = false
     /// Each frame, as it arrives.
-    var onFrame: ((DaemonFrame) -> Void)?
+    public var onFrame: ((DaemonFrame) -> Void)?
     /// Once, when the peer goes away, breaks the protocol, or `close` is called.
-    var onClose: (() -> Void)?
+    public var onClose: (() -> Void)?
+    /// When the peer sent what is no frame, just before the connection
+    /// closes, for the owner to log.
+    public var onBroken: ((DaemonFrameReader.Failure) -> Void)?
 
-    init(descriptor: Int32) {
+    /// Takes over `descriptor`, a connected socket.
+    public init(descriptor: Int32) {
         _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
         _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
         var on: Int32 = 1
@@ -37,10 +41,10 @@ final class Connection {
     }
 
     /// Bytes sent but not yet taken by the peer.
-    var pendingCount: Int { writer.pendingCount }
+    public var pendingCount: Int { writer.pendingCount }
 
     /// Runs each time the peer has taken everything sent.
-    var onDrain: (() -> Void)? {
+    public var onDrain: (() -> Void)? {
         get { writer.onDrain }
         set { writer.onDrain = newValue }
     }
@@ -48,18 +52,18 @@ final class Connection {
     /// Sends `bytes`, or drops them once the peer takes no more. That does
     /// not close the connection: what the peer said before it went is still
     /// to be read, and the end of that closes it.
-    func send(_ bytes: [UInt8]) {
+    public func send(_ bytes: [UInt8]) {
         writer.write(bytes)
     }
 
     /// Stops reading until `resumeReading`, so the peer is held back.
-    func suspendReading() {
+    public func suspendReading() {
         guard reading, !closed else { return }
         reading = false
         source.suspend()
     }
 
-    func resumeReading() {
+    public func resumeReading() {
         guard !reading, !closed else { return }
         reading = true
         source.resume()
@@ -67,7 +71,7 @@ final class Connection {
 
     /// Closes once everything sent has been written, so the peer sees the
     /// last of a session's output before it sees the end.
-    func closeAfterSending() {
+    public func closeAfterSending() {
         guard writer.pendingCount > 0, !writer.failed else {
             close()
             return
@@ -76,13 +80,14 @@ final class Connection {
         writer.onDrain = { [weak self] in self?.close() }
     }
 
-    func close() {
+    public func close() {
         guard !closed else { return }
         closed = true
         writer.cancel()
         if !reading { source.resume() }
         source.cancel()
         onFrame = nil
+        onBroken = nil
         let onClose = self.onClose
         self.onClose = nil
         onClose?()
@@ -97,7 +102,7 @@ final class Connection {
         do {
             while !closed, let frame = try reader.next() { onFrame?(frame) }
         } catch {
-            Logger.daemon.error("closing a connection that sent \(String(describing: error), privacy: .public)")
+            onBroken?(error)
             close()
         }
     }

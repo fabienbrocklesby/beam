@@ -26,7 +26,7 @@ final class Daemon {
 
     /// A control connection: Beam's, or a remote client's.
     private struct Control {
-        let connection: Connection
+        let connection: DaemonConnection
         /// Whether it asked to hear sessions start, change and end.
         var watches = false
         /// The sessions that changed while it still had events to take. It
@@ -37,11 +37,11 @@ final class Daemon {
     private let listener: any DispatchSourceRead
     private var sessions: [Pane.ID: Running] = [:]
     /// Connections that have not yet said what they are for, by descriptor.
-    private var connections: [Int32: Connection] = [:]
+    private var connections: [Int32: DaemonConnection] = [:]
     private var controls: [ObjectIdentifier: Control] = [:]
     /// Viewers of sessions that have ended, each kept until it has taken the
     /// last of what it was sent, so beamd does not go from under one.
-    private var leaving: [ObjectIdentifier: Connection] = [:]
+    private var leaving: [ObjectIdentifier: DaemonConnection] = [:]
     private var reports = AgentReports()
     /// The colours of Beam's theme, once Beam has given them, for every
     /// session's pane.
@@ -70,7 +70,10 @@ final class Daemon {
         while true {
             let descriptor = Darwin.accept(socket, nil, nil)
             guard descriptor >= 0 else { return }
-            let connection = Connection(descriptor: descriptor)
+            let connection = DaemonConnection(descriptor: descriptor)
+            connection.onBroken = { error in
+                Logger.daemon.error("closing a connection that sent \(String(describing: error), privacy: .public)")
+            }
             connections[descriptor] = connection
             connection.onFrame = { [weak self, weak connection] frame in
                 guard let self, let connection else { return }
@@ -84,7 +87,7 @@ final class Daemon {
     }
 
     /// The first frame says what the connection is for.
-    private func open(_ connection: Connection, descriptor: Int32, with frame: DaemonFrame) {
+    private func open(_ connection: DaemonConnection, descriptor: Int32, with frame: DaemonFrame) {
         connections[descriptor] = nil
         switch frame.kind {
         case .attach:
@@ -106,7 +109,7 @@ final class Daemon {
     // MARK: Sessions
 
     /// Attaches a pane to its session, starting the session if it has none.
-    private func attach(_ connection: Connection, with frame: DaemonFrame) {
+    private func attach(_ connection: DaemonConnection, with frame: DaemonFrame) {
         guard let request = try? AttachRequest(payload: frame.payload) else {
             Logger.daemon.error("closing a connection that sent a malformed attach request")
             connection.close()
@@ -132,7 +135,7 @@ final class Daemon {
     /// Attaches a viewer to its pane's session. A view never starts one:
     /// there would be nothing to come back to, so the viewer is told the
     /// session has ended and is let go.
-    private func view(_ connection: Connection, with frame: DaemonFrame) {
+    private func view(_ connection: DaemonConnection, with frame: DaemonFrame) {
         guard let request = try? frame.decode(ViewRequest.self) else {
             Logger.daemon.error("closing a connection that sent a malformed view request")
             connection.close()
@@ -193,7 +196,7 @@ final class Daemon {
 
     /// Keeps a viewer whose session has ended until it has taken the last of
     /// the output, or hangs up.
-    private func letGo(_ viewer: Connection) {
+    private func letGo(_ viewer: DaemonConnection) {
         let id = ObjectIdentifier(viewer)
         leaving[id] = viewer
         viewer.onClose = { [weak self] in
@@ -230,7 +233,7 @@ final class Daemon {
         let listed = listing(pane, running)
         guard listed != announced else { return }
         sessions[pane]?.announced = listed
-        var current: [Connection] = []
+        var current: [DaemonConnection] = []
         for (id, control) in controls where control.watches {
             if control.connection.pendingCount > 0 {
                 controls[id]?.behindOn.insert(pane)
@@ -257,7 +260,7 @@ final class Daemon {
 
     /// Takes `connection` as a control connection, answering its requests
     /// and passing on reports as they arrive, whatever others are open.
-    private func serve(_ connection: Connection, opening frame: DaemonFrame) {
+    private func serve(_ connection: DaemonConnection, opening frame: DaemonFrame) {
         let id = ObjectIdentifier(connection)
         controls[id] = Control(connection: connection)
         connection.onFrame = { [weak self, weak connection] frame in
@@ -272,7 +275,7 @@ final class Daemon {
         receive(frame, from: connection)
     }
 
-    private func receive(_ frame: DaemonFrame, from connection: Connection) {
+    private func receive(_ frame: DaemonFrame, from connection: DaemonConnection) {
         guard frame.kind == .control, let request = try? frame.decode(ControlRequest.self) else {
             Logger.daemon.error("closing a control connection that sent something else")
             connection.close()
@@ -316,11 +319,11 @@ final class Daemon {
     /// The connections that asked to hear sessions start, change and end.
     /// An older Beam hangs up on an event it cannot read, so no other is
     /// sent one.
-    private var watchers: [Connection] {
+    private var watchers: [DaemonConnection] {
         controls.values.filter(\.watches).map(\.connection)
     }
 
-    private func send(_ event: ControlEvent, to connections: [Connection]) {
+    private func send(_ event: ControlEvent, to connections: [DaemonConnection]) {
         do {
             let bytes = try DaemonFrame(.control, encoding: event).bytes
             for connection in connections { connection.send(bytes) }

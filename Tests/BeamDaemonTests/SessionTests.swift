@@ -32,7 +32,7 @@ struct SessionTests {
         session.onEnd = { end.yield() }
         // As beamd does: a viewer is kept until it has taken the last of
         // what it was sent.
-        var dismissed: [Connection] = []
+        var dismissed: [DaemonConnection] = []
         session.onViewerDismissed = { viewer in
             dismissed.append(viewer)
             viewer.closeAfterSending()
@@ -518,7 +518,7 @@ struct SessionTests {
         let session = try Session(
             pane: Pane.ID(), size: mac, environment: shell.environment, directory: shell.home.path)
         let ended = Changes()
-        var dismissed: [Connection] = []
+        var dismissed: [DaemonConnection] = []
         session.onViewerDismissed = { dismissed.append($0) }
         session.onEnd = { ended.mark() }
         let pane = try await pane(of: session)

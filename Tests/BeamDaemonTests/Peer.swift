@@ -49,10 +49,10 @@ final class Peer {
 
     /// A peer and the connection beamd would have accepted from it, joined
     /// by a socket pair, for a session with no beamd around it.
-    static func pair() throws -> (peer: Peer, connection: Connection) {
+    static func pair() throws -> (peer: Peer, connection: DaemonConnection) {
         var descriptors: [Int32] = [0, 0]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else { throw Failure.socketpair(errno) }
-        return (Peer(descriptor: descriptors[1]), Connection(descriptor: descriptors[0]))
+        return (Peer(descriptor: descriptors[1]), DaemonConnection(descriptor: descriptors[0]))
     }
 
     isolated deinit {
