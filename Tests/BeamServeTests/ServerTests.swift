@@ -179,20 +179,4 @@ struct ServerTests {
             #expect(device.reply == HostReply(refusing: .unpaired))
         }
     }
-
-    // MARK: Streams
-
-    @Test func aStreamIsClosedAsItOpens() async throws {
-        let phone = Key()
-        try await withHost(devices: paired(phone)) { host in
-            guard let (device, socket) = try await host.confirmed(phone) else {
-                Issue.record("the device was not let in")
-                return
-            }
-            await socket.wait(for: "its stream to be closed") {
-                device.receive(socket.take())
-                return device.events == [.closed(1)]
-            }
-        }
-    }
 }

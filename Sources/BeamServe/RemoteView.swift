@@ -103,16 +103,11 @@ final class RemoteView {
     /// Sends `frame` to the device, unless it is too far behind: its stream
     /// is then closed and the view kept, and the device comes back to a new
     /// view, since what it has missed is more than the buffer holds and the
-    /// screen is less to send. A frame is only ever held back whole, so a
-    /// large one never closes a stream that has caught up.
+    /// screen is less to send.
     private func send(_ frame: DaemonFrame) {
-        guard let shown else { return }
-        guard shown.connection.unsentCount(on: shown.stream) <= limits.inFlight else {
-            Logger.serve.info("closing the view of a device that fell behind")
-            shown.connection.close(shown.stream)
-            return hide()
-        }
-        shown.connection.send(frame, on: shown.stream)
+        guard let shown, !shown.connection.send(frame, on: shown.stream, unlessPast: limits.inFlight) else { return }
+        Logger.serve.info("closed the view of a device that fell behind")
+        hide()
     }
 
     /// beamd closed it after the last of what it sent, so the stream closes

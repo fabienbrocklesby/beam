@@ -54,21 +54,24 @@ final class Server {
     /// Those confirmed, oldest first.
     private var confirmed: [ObjectIdentifier] = []
     private var views: [RemoteView.Key: RemoteView] = [:]
+    private let control: RemoteControl
     /// Once it listens, with its port.
     var onReady: ((UInt16) -> Void)?
     /// Each time the devices or the code on show may have changed.
     var onChange: (() -> Void)?
 
     /// Serves `listener`, answering as `key`, and streams from the beamd at
-    /// `daemon`. `devices` is the list as it was read, nil when it could not
-    /// be, and `save` is handed the list each time it changes.
+    /// `daemon`, starting `beamd` when none runs there. `devices` is the
+    /// list as it was read, nil when it could not be, and `save` is handed
+    /// the list each time it changes.
     init(
         key: NoiseHandshake.PrivateKey, devices: PairedDevices?, listener: NWListener, daemon: String,
-        limits: Limits = Limits(), save: @escaping (PairedDevices) -> Void
+        beamd: String? = nil, limits: Limits = Limits(), save: @escaping (PairedDevices) -> Void
     ) {
         self.key = key
         self.listener = listener
         self.daemon = daemon
+        control = RemoteControl(path: daemon, beamd: beamd, inFlight: limits.inFlight)
         self.limits = limits
         self.save = save
         listWasRead = devices != nil
@@ -94,6 +97,7 @@ final class Server {
         listener.cancel()
         for connection in connections.values { connection.close() }
         for view in views.values { view.end() }
+        control.stop()
     }
 
     /// Starts showing a new code. Nil when the list of devices could not be
@@ -171,10 +175,18 @@ final class Server {
             case .opened(let stream, let frame):
                 open(stream, with: frame, on: connection)
             case .frame(let stream, let frame):
-                view(on: connection, stream: stream)?.forward(frame)
+                if let view = view(on: connection, stream: stream) {
+                    view.forward(frame)
+                } else {
+                    control.receive(frame, on: stream, of: connection)
+                }
             case .closed(let stream):
-                // On purpose: the device is done with it.
-                view(on: connection, stream: stream)?.end()
+                if let view = view(on: connection, stream: stream) {
+                    // On purpose: the device is done with it.
+                    view.end()
+                } else {
+                    control.close(stream, on: connection)
+                }
             }
         }
         if step.isOver {
@@ -191,17 +203,21 @@ final class Server {
         for view in views.values where view.isShown(on: connection) {
             view.hide()
         }
+        control.closed(connection)
     }
 
     private func view(on connection: DeviceConnection, stream: UInt32) -> RemoteView? {
         views.values.first { $0.isShown(on: connection, stream: stream) }
     }
 
-    /// A stream's first frame says what it is.
+    /// A stream's first frame says what it is: a control or a view.
     private func open(_ stream: UInt32, with frame: DaemonFrame, on connection: DeviceConnection) {
-        guard frame.kind == .view, let device = connection.link.device,
-            let request = try? frame.decode(ViewRequest.self)
-        else { return connection.close(stream) }
+        if frame.kind == .control {
+            return control.open(stream, on: connection, with: frame)
+        }
+        guard let device = connection.link.device, let request = try? frame.decode(ViewRequest.self) else {
+            return connection.close(stream)
+        }
         let key = RemoteView.Key(device: Self.bytes(device), pane: request.pane)
         if let kept = views[key] {
             if let offset = request.offset, let owed = kept.buffer.frames(after: offset) {

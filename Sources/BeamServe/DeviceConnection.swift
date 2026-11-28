@@ -72,9 +72,17 @@ final class DeviceConnection {
         send(link.send(frame, on: stream), on: stream)
     }
 
-    /// Bytes sent on `stream` that the network has not yet passed on.
-    func unsentCount(on stream: UInt32) -> Int {
-        unsentOnStream[stream] ?? 0
+    /// Sends `frame` on `stream`, unless more than `limit` already waits to
+    /// be sent on it: the stream is then closed instead, and it is false. A
+    /// frame is only ever held back whole, so a large one never closes a
+    /// stream that has caught up.
+    func send(_ frame: DaemonFrame, on stream: UInt32, unlessPast limit: Int) -> Bool {
+        guard unsentOnStream[stream] ?? 0 <= limit else {
+            close(stream)
+            return false
+        }
+        send(frame, on: stream)
+        return true
     }
 
     /// Closes `stream` and tells the device, if it is open.
