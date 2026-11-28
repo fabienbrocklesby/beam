@@ -45,17 +45,9 @@ final class DaemonClient {
         }
         let path = DaemonSocket.path(in: DaemonSocket.directory())
         let socket: Int32
-        var process: pid_t?
+        let process: pid_t?
         do {
-            if let running = try? DaemonSocket.connect(to: path) {
-                socket = running
-            } else {
-                let listener = try DaemonSocket.listen(at: path)
-                defer { Darwin.close(listener) }
-                process = try Self.start(beamd, listener: listener)
-                // Queued until beamd accepts it, so there is no start to wait for.
-                socket = try DaemonSocket.connect(to: path)
-            }
+            (socket, process) = try DaemonSocket.connect(to: path, starting: beamd)
         } catch {
             Logger.app.error("could not reach beamd at \(path, privacy: .public): \(error, privacy: .public)")
             return nil
@@ -71,7 +63,10 @@ final class DaemonClient {
             MainActor.assumeIsolated { self?.read() }
         }
         source.resume()
-        if let process { reap(process) }
+        if let process {
+            Logger.app.info("started beamd, pid \(process)")
+            reap(process)
+        }
         // The first frame makes this the control connection. A connection
         // that closes without one would let an idle beamd exit.
         send(.list)
@@ -133,42 +128,6 @@ final class DaemonClient {
         }
         source.resume()
         started = source
-    }
-
-    /// Starts beamd in a session of its own, so it outlives Beam and no
-    /// terminal's hangup reaches it, with `listener` as descriptor 3 and
-    /// nothing else of Beam's.
-    private static func start(_ beamd: String, listener: Int32) throws -> pid_t {
-        var actions: posix_spawn_file_actions_t?
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        for (descriptor, flags) in [(0, O_RDONLY), (1, O_WRONLY), (2, O_WRONLY)] {
-            posix_spawn_file_actions_addopen(&actions, Int32(descriptor), "/dev/null", flags, 0)
-        }
-        if listener == 3 {
-            posix_spawn_file_actions_addinherit_np(&actions, 3)
-        } else {
-            posix_spawn_file_actions_adddup2(&actions, listener, 3)
-        }
-        var attributes: posix_spawnattr_t?
-        posix_spawnattr_init(&attributes)
-        defer { posix_spawnattr_destroy(&attributes) }
-        let flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
-        posix_spawnattr_setflags(&attributes, Int16(flags))
-        var signals = sigset_t()
-        sigemptyset(&signals)
-        posix_spawnattr_setsigmask(&attributes, &signals)
-        sigfillset(&signals)
-        posix_spawnattr_setsigdefault(&attributes, &signals)
-
-        var process: pid_t = 0
-        let argv = [strdup(beamd), nil]
-        let environment = ProcessInfo.processInfo.environment.map { strdup("\($0)=\($1)") } + [nil]
-        defer { for pointer in argv + environment { free(pointer) } }
-        let result = posix_spawn(&process, beamd, &actions, &attributes, argv, environment)
-        guard result == 0 else { throw DaemonSocket.Failure.system("posix_spawn", result) }
-        Logger.app.info("started beamd, pid \(process)")
-        return process
     }
 
     /// For the user's login shell, which `login` gives every pane whatever
