@@ -84,6 +84,12 @@ final class Server {
 
     var devices: PairedDevices { access.devices }
 
+    /// What a device's handshake is made to.
+    var publicKey: NoiseHandshake.PublicKey { key.publicKey }
+
+    /// Once it listens.
+    var port: UInt16? { listener.port?.rawValue }
+
     /// The code on show, if one is.
     var invitation: PairingInvitation? { access.invitation }
 

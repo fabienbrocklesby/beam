@@ -31,6 +31,23 @@ let home = NSHomeDirectory()
 let shell = getpwuid(getuid())?.pointee.pw_shell.map { String(cString: $0) } ?? "/bin/zsh"
 let environment = ProcessInfo.processInfo.environment
 
+// Beam's way to it. One answering there is a beam-serve already serving,
+// and this one would fail to have the port and forget it.
+let socketPath = ServeSocket.path(in: DaemonSocket.directory())
+if let running = try? DaemonSocket.connect(to: socketPath) {
+    close(running)
+    Logger.serve.info("another beam-serve is serving \(socketPath, privacy: .public)")
+    exit(EXIT_SUCCESS)
+}
+let build: ServeBuild
+let socket: Int32
+do {
+    build = try ServeBuild(executable: executable)
+    socket = try DaemonSocket.listen(at: socketPath)
+} catch {
+    fail("could not listen at \(socketPath): \(error)")
+}
+
 let key: NoiseHandshake.PrivateKey
 do {
     key = try HostKeyFile.standard.loadOrCreate()
@@ -90,6 +107,10 @@ server.onFailed = {
     files.sync { portFile.forget() }
     exit(EXIT_FAILURE)
 }
+let local = ServeSocketListener(
+    listener: socket, build: build, server: server, name: DeviceName(name),
+    addresses: { HostAddresses.current(port: $0) })
+server.onChange = { local.changed() }
 server.start()
 Logger.serve.info("serving from \(bundle.path, privacy: .public)")
 // Every handler runs on the main actor, so the main queue has to be drained

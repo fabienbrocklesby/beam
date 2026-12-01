@@ -20,11 +20,12 @@ struct ViewTests {
     /// shown the shell's start. Nil when either did not happen, which is
     /// recorded.
     private func viewing(
-        _ pane: PaneID, as key: Key, on host: TestHost, offset: UInt64? = nil
+        _ pane: PaneID, as key: Key, on host: TestHost, saying hello: ClientHello = ClientHello(),
+        offset: UInt64? = nil
     ) async throws -> (device: TestDevice, socket: TestSocket, stream: UInt32)? {
         let request = try DaemonFrame(
             .view, encoding: ViewRequest(pane: pane, size: phoneSize, scrollback: scrollback, offset: offset))
-        guard let (device, socket) = try await host.confirmed(key, opening: request) else {
+        guard let (device, socket) = try await host.confirmed(key, saying: hello, opening: request) else {
             Issue.record("the device was not let in")
             return nil
         }
@@ -70,6 +71,41 @@ struct ViewTests {
                 #expect(device.output(on: view).starts(with: ReplaySequence.reset))
                 try type("echo $((6 * 7))\n", on: view, of: device, through: socket)
                 await see("42", on: view, of: device, through: socket)
+            }
+        }
+    }
+
+    /// What a phone does with the QR Beam shows: pairs with its code, then
+    /// views and types, until Beam revokes it.
+    @Test func aDevicePairedWithACodeFromBeamTypesUntilBeamRevokesIt() async throws {
+        let phone = Key()
+        try await withBeamd { beamd in
+            let pane = try await beamd.session()
+            try await withHost(beamd: beamd) { host in
+                let app = try TestApp(serving: host)
+                defer { app.stop() }
+                guard case .offer(let text?) = try await app.answer(to: .invite) else {
+                    Issue.record("no offer")
+                    return
+                }
+                let offer = try PairingOffer(parsing: text)
+                #expect(offer.key.rawRepresentation == host.key.publicKey.rawRepresentation)
+                #expect(offer.addresses.map(\.port) == [host.port])
+                let hello = ClientHello(code: offer.code, name: DeviceName("Phone"))
+                guard let (device, socket, view) = try await viewing(pane, as: phone, on: host, saying: hello) else {
+                    return
+                }
+                await see("ready", on: view, of: device, through: socket)
+                try type("echo $((6 * 7))\n", on: view, of: device, through: socket)
+                await see("42", on: view, of: device, through: socket)
+
+                try app.ask(.revoke(key: phone.publicKey.hex))
+                await socket.wait(for: "the revoked device to be hung up on") { socket.isClosed }
+                let (again, next) = host.device(phone)
+                next.send(try again.hello())
+                await next.wait(for: "to be refused") { next.isClosed }
+                again.receive(next.take())
+                #expect(again.reply == HostReply(refusing: .unpaired))
             }
         }
     }
