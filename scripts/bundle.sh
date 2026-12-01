@@ -14,6 +14,7 @@ cp "$bin_dir/Beam" "$app/Contents/MacOS/Beam"
 cp "$bin_dir/BeamCLI" "$app/Contents/Helpers/beam"
 cp "$bin_dir/BeamDaemon" "$app/Contents/Helpers/beamd"
 cp "$bin_dir/BeamAttach" "$app/Contents/Helpers/beam-attach"
+cp "$bin_dir/BeamServe" "$app/Contents/Helpers/beam-serve"
 cp "$root/Resources/Info.plist" "$app/Contents/Info.plist"
 cp "$root/Resources/defaults.ghostty" "$app/Contents/Resources/defaults.ghostty"
 minos="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
@@ -62,7 +63,8 @@ cp -R "$root/Resources/shell-integration" "$app/Contents/Resources/"
 # breaks the linker's signature, which the signing below replaces.
 if [ "$config" = release ]; then
     strip -S "$app/Contents/MacOS/Beam" "$app/Contents/Helpers/beam" \
-        "$app/Contents/Helpers/beamd" "$app/Contents/Helpers/beam-attach" 2>/dev/null
+        "$app/Contents/Helpers/beamd" "$app/Contents/Helpers/beam-attach" "$app/Contents/Helpers/beam-serve" \
+        2>/dev/null
 fi
 
 # Nested code is signed before the bundle that seals it. Ad hoc, unless
@@ -70,7 +72,7 @@ fi
 # the user grants an ad hoc build (Screen Recording, say) to that one build,
 # so every rebuild asks again, and an identity keeps the grant.
 identity="${BEAM_CODESIGN_IDENTITY:--}"
-for helper in beam beamd beam-attach; do
+for helper in beam beamd beam-attach beam-serve; do
     codesign --force --sign "$identity" "$app/Contents/Helpers/$helper" >/dev/null
 done
 codesign --force --sign "$identity" "$app" >/dev/null
