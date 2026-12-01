@@ -55,4 +55,15 @@ public enum PaneEnvironment {
         if let zdotdir { variables["GHOSTTY_ZSH_ZDOTDIR"] = zdotdir }
         return variables
     }
+
+    /// `shellIntegration` from the integrations in Beam.app's `resources`,
+    /// and only when it has both: Beam's own leaves `ZDOTDIR` for Ghostty's
+    /// to put back.
+    public static func shellIntegration(resources: URL, shell: String, zdotdir: String?) -> [String: String] {
+        let directory = resources.appending(path: "shell-integration/zsh").path
+        let ghostty = resources.appending(path: "ghostty/shell-integration/zsh").path
+        let files = [directory, ghostty].map { $0 + "/.zshenv" }
+        guard files.allSatisfy(FileManager.default.isReadableFile(atPath:)) else { return [:] }
+        return shellIntegration(shell: shell, zdotdir: zdotdir, directory: directory, ghostty: ghostty)
+    }
 }

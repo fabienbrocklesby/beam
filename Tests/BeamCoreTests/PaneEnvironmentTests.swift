@@ -1,4 +1,5 @@
 import BeamCore
+import Foundation
 import Testing
 
 struct PaneEnvironmentTests {
@@ -97,5 +98,22 @@ struct PaneEnvironmentTests {
                     shell: shell, zdotdir: "/Users/me/.zsh", directory: integration, ghostty: ghostty
                 ).isEmpty)
         }
+    }
+
+    // Beam's own leaves ZDOTDIR for Ghostty's to put back, so it is both or
+    // neither.
+    @Test func aBundleGivesItsIntegrationOnlyWhenItHasBoth() throws {
+        let resources = FileManager.default.temporaryDirectory.appending(path: "beam-resources-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: resources) }
+        let directory = resources.appending(path: "shell-integration/zsh")
+        let ghostty = resources.appending(path: "ghostty/shell-integration/zsh")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data().write(to: directory.appending(path: ".zshenv"))
+        #expect(PaneEnvironment.shellIntegration(resources: resources, shell: "/bin/zsh", zdotdir: nil).isEmpty)
+        try FileManager.default.createDirectory(at: ghostty, withIntermediateDirectories: true)
+        try Data().write(to: ghostty.appending(path: ".zshenv"))
+        #expect(
+            PaneEnvironment.shellIntegration(resources: resources, shell: "/bin/zsh", zdotdir: nil)
+                == ["ZDOTDIR": directory.path, "BEAM_GHOSTTY_ZDOTDIR": ghostty.path])
     }
 }
