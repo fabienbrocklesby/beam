@@ -126,7 +126,11 @@ struct ControlCompatibilityTests {
         let colors = TerminalColors(
             foreground: TerminalColors.Color(red: 220, green: 221, blue: 222),
             background: TerminalColors.Color(red: 10, green: 11, blue: 12))
-        for request in [ControlRequest.watch, .create(create), .claim(pane: pane), .colors(colors)] {
+        let added = [
+            ControlRequest.watch, .create(create), .claim(pane: pane), .colors(colors), .host, .agents, .folders,
+            .listing(folder: "/Users/me"),
+        ]
+        for request in added {
             #expect(throws: (any Error).self) { try recode(request, as: FirstRequest.self) }
             #expect(request.feature != nil)
         }
@@ -148,6 +152,15 @@ struct ControlCompatibilityTests {
         #expect(!ControlRequest.claim(pane: pane).isSupported(by: [.watch, .create]))
         #expect(ControlRequest.claim(pane: pane).isSupported(by: [.watch, .create, .claim]))
         #expect(ControlRequest.list.isSupported(by: []))
+    }
+
+    // beam-serve answers these itself, and no beamd names them, so none is
+    // ever sent to one.
+    @Test func whatBeamServeAnswersItselfIsNamedByAFeatureOfItsOwn() throws {
+        let requests = [ControlRequest.host, .agents, .folders, .listing(folder: "/Users/me")]
+        #expect(requests.map(\.feature) == [.host, .agents, .folders, .listing])
+        let json = #"[{"host":{}},{"agents":{}},{"folders":{}},{"listing":{"folder":"\/Users\/me"}}]"#
+        #expect(try decode([ControlRequest].self, from: json) == requests)
     }
 
     // Beam's theme, for a program that asks its terminal's colours while no

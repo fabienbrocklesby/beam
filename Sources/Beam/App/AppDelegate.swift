@@ -66,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Sent only to a connection that asked to watch, and this one
             // has not.
             break
+        case .host, .agents, .folders, .listing:
+            // beam-serve's answers to a device, which beamd never sends.
+            break
         }
     }
 

@@ -18,7 +18,7 @@ struct ControlMessageTests {
             background: TerminalColors.Color(red: 10, green: 11, blue: 12))
         let requests = [
             ControlRequest.list, .end(pane: pane), .endAll, .watch, .create(create), .create(shell), .claim(pane: pane),
-            .colors(colors),
+            .colors(colors), .host, .agents, .folders, .listing(folder: "/Users/me/Code"),
         ]
         for request in requests {
             let frame = try DaemonFrame(.control, encoding: request)
@@ -43,6 +43,12 @@ struct ControlMessageTests {
             .started(remote),
             .changed(local),
             .ended(pane: pane),
+            .host(name: "Studio", version: "0.3.0", home: "/Users/me"),
+            .agents([.claude, .codex]),
+            .agents([]),
+            .folders([ControlEvent.Folder(name: "beam", path: "/Users/me/Code/beam")]),
+            .listing(folder: "/Users/me/Code", subfolders: ["beam", "site"]),
+            .listing(folder: "/Users/me/Gone", subfolders: nil),
         ]
         for event in events {
             let frame = try DaemonFrame(.control, encoding: event)

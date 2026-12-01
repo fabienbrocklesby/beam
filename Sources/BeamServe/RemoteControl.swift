@@ -99,6 +99,7 @@ final class RemoteControl {
         case .list, .end: true
         case .watch, .create, .claim: request.isSupported(by: supports)
         case .endAll, .colors: false
+        case .host, .agents, .folders, .listing: false
         }
     }
 
@@ -150,6 +151,9 @@ final class RemoteControl {
             for stream in streams { send(frame, to: stream.connection, on: stream.number) }
         case .started, .changed, .ended:
             for stream in streams where stream.watches { send(frame, to: stream.connection, on: stream.number) }
+        case .host, .agents, .folders, .listing:
+            Logger.serve.error("closing beamd's control connection, which sent what only beam-serve answers")
+            daemon?.close()
         }
     }
 

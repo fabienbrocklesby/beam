@@ -47,6 +47,18 @@ public enum ControlEvent: Codable, Equatable, Sendable {
         }
     }
 
+    /// A workspace in Beam, as a folder to start a session in.
+    public struct Folder: Codable, Equatable, Sendable {
+        public var name: String
+        /// An absolute path.
+        public var path: String
+
+        public init(name: String, path: String) {
+            self.name = name
+            self.path = path
+        }
+    }
+
     /// The answer to `ControlRequest.list`: every session, and the requests
     /// this beamd takes beyond the first three. An older beamd names none.
     case sessions([Session], supports: Set<ControlRequest.Feature>? = nil)
@@ -60,4 +72,16 @@ public enum ControlEvent: Codable, Equatable, Sendable {
     case changed(Session)
     /// A session ended.
     case ended(pane: PaneID)
+    /// The answer to `ControlRequest.host`: the Mac's name, Beam's version,
+    /// and the user's home, where a device starts looking for a folder.
+    case host(name: String, version: String, home: String)
+    /// The answer to `ControlRequest.agents`, in `Agent`'s order.
+    case agents([Agent])
+    /// The answer to `ControlRequest.folders`, in Beam's sidebar order,
+    /// archived workspaces left out.
+    case folders([Folder])
+    /// The answer to `ControlRequest.listing`: the names of the folders in
+    /// `folder`, sorted, hidden ones left out, and cut short past a
+    /// thousand. Nil when it could not be read.
+    case listing(folder: String, subfolders: [String]?)
 }

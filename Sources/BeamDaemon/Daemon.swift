@@ -298,6 +298,9 @@ final class Daemon {
         case .colors(let colors):
             self.colors = colors
             for running in sessions.values { running.session.paneColors = colors }
+        case .host, .agents, .folders, .listing:
+            Logger.daemon.error("closing a control connection that asked what only beam-serve answers")
+            connection.close()
         }
     }
 

@@ -21,6 +21,10 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         /// Not a request: the `view` connection kind, which a beamd from
         /// before it closes a connection for opening with.
         public static let view = Feature(rawValue: "view")
+        public static let host = Feature(rawValue: "host")
+        public static let agents = Feature(rawValue: "agents")
+        public static let folders = Feature(rawValue: "folders")
+        public static let listing = Feature(rawValue: "listing")
     }
 
     /// What a session made with nobody attached starts with: what
@@ -71,6 +75,19 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// change. A session's own terminal answers a program with them while
     /// the size is its pane's and no pane is there to answer.
     case colors(TerminalColors)
+    /// The Mac a device has connected to, answered with `ControlEvent.host`.
+    /// It and the three below are beam-serve's to answer, never beamd's: no
+    /// beamd names them.
+    case host
+    /// The agents a pane's shell would find, answered with
+    /// `ControlEvent.agents`.
+    case agents
+    /// Beam's workspaces, as folders to start a session in, answered with
+    /// `ControlEvent.folders`.
+    case folders
+    /// The folders inside `folder`, for picking one to start a session in,
+    /// answered with `ControlEvent.listing`.
+    case listing(folder: String)
 
     /// What a beamd must name before it is sent this request. Nil for the
     /// first three, which every beamd takes.
@@ -81,6 +98,10 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         case .create: .create
         case .claim: .claim
         case .colors: .colors
+        case .host: .host
+        case .agents: .agents
+        case .folders: .folders
+        case .listing: .listing
         }
     }
 

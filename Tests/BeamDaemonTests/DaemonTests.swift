@@ -206,6 +206,17 @@ struct DaemonTests {
         }
     }
 
+    // beam-serve answers these itself and no beamd names them, so one that
+    // reaches beamd comes from a client that does not follow the protocol.
+    @Test func aRequestBeamServeAnswersClosesTheConnection() async throws {
+        try await withDaemon { beamd in
+            let remote = try beamd.control()
+            await remote.wait(for: "beamd's answer") { sessions(in: remote) != nil }
+            try remote.send(.host)
+            await remote.wait(for: "to be closed") { remote.isClosed }
+        }
+    }
+
     // MARK: Many clients
 
     @Test func itsAnswerNamesWhatItTakesBeyondTheFirstRequests() async throws {
