@@ -83,11 +83,15 @@ public enum DaemonSocket {
     public static func send(_ frame: DaemonFrame, to path: String) throws {
         let socket = try connect(to: path)
         defer { close(socket) }
-        let bytes = frame.bytes
+        try write(frame.bytes, to: socket)
+    }
+
+    /// Writes all of `bytes` to `socket`, a blocking one.
+    static func write(_ bytes: [UInt8], to socket: Int32) throws {
         var offset = 0
         while offset < bytes.count {
             let written = bytes.withUnsafeBytes {
-                write(socket, $0.baseAddress?.advanced(by: offset), $0.count - offset)
+                Darwin.write(socket, $0.baseAddress?.advanced(by: offset), $0.count - offset)
             }
             if written < 0, errno == EINTR { continue }
             guard written > 0 else { throw Failure.system("write", errno) }

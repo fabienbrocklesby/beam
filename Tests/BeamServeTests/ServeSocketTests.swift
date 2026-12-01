@@ -21,6 +21,17 @@ struct ServeSocketTests {
         }
     }
 
+    /// As Beam asks at launch, off its main thread.
+    @Test func beamsOneOffQuestionIsAnswered() async throws {
+        try await withHost { host in
+            let app = try TestApp(serving: host)
+            defer { app.stop() }
+            let path = app.path
+            let answer = try await Task.detached { try ServeSocket.ask(.build, at: path, timeout: 5) }.value
+            #expect(answer == .build(TestApp.build))
+        }
+    }
+
     @Test func anInviteIsAnOfferOfTheHostsKeyItsPortAndTheCodeOnShowUntilWithdrawn() async throws {
         try await withHost { host in
             let app = try TestApp(serving: host)
