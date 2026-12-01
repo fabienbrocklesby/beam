@@ -25,13 +25,16 @@ final class TestHost {
 
     /// Nil when the server never came to listen, which is recorded. Its
     /// streams go to the beamd at `daemon`.
-    init?(devices: PairedDevices?, limits: Server.Limits, daemon: String, reads: HostReads) async throws {
+    init?(
+        devices: PairedDevices?, limits: Server.Limits, daemon: String, reads: HostReads, setup: PaneSetup
+    ) async throws {
         // On this machine only: nothing here is for the network.
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         let listener = try NWListener(using: parameters)
         server = Server(
-            key: key, devices: devices, listener: listener, daemon: daemon, reads: reads, limits: limits
+            key: key, devices: devices, listener: listener, daemon: daemon, reads: reads, setup: setup,
+            limits: limits
         ) {
             [saved] list in
             saved.lists.append(list)
@@ -78,14 +81,23 @@ final class TestHost {
 }
 
 /// Runs `body` against a server of its own, then stops it. With no beamd,
-/// its streams go to a socket nothing listens on.
+/// its streams go to a socket nothing listens on. Sessions a device makes
+/// start as `setup` has them, by default with the test shell's environment
+/// and a Beam.app with nothing in it.
 @MainActor
 func withHost(
     devices: PairedDevices? = PairedDevices(), limits: Server.Limits = Server.Limits(), beamd: TestBeamd? = nil,
-    _ body: (TestHost) async throws -> Void
+    setup: PaneSetup? = nil, _ body: (TestHost) async throws -> Void
 ) async throws {
     let daemon = beamd?.path ?? FileManager.default.temporaryDirectory.appending(path: "no-beamd-\(UUID())").path
-    guard let host = try await TestHost(devices: devices, limits: limits, daemon: daemon, reads: .fake) else {
+    let setup =
+        setup
+        ?? PaneSetup(
+            environment: beamd?.shell.variables ?? [:], home: beamd?.shell.home.path ?? "/Users/me",
+            bundle: URL(filePath: "/Gone.app"), shell: "/bin/sh")
+    guard
+        let host = try await TestHost(devices: devices, limits: limits, daemon: daemon, reads: .fake, setup: setup)
+    else {
         return
     }
     defer { host.server.stop() }

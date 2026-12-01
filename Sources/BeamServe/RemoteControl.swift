@@ -33,6 +33,7 @@ final class RemoteControl {
     private let beamd: String?
     private let inFlight: Int
     private let reads: HostReads
+    private let setup: PaneSetup
     private var daemon: DaemonConnection?
     private var started: (any DispatchSourceProcess)?
     /// What beamd takes beyond the first three requests, once it has said.
@@ -43,12 +44,14 @@ final class RemoteControl {
     private var asking: [(connection: DeviceConnection, stream: UInt32)?] = []
 
     /// Answers from the beamd at `path`, starting `beamd` when none runs
-    /// there, and about the Mac from `reads`. A stream with more than
-    /// `inFlight` waiting is closed.
-    init(path: String, beamd: String?, reads: HostReads, inFlight: Int) {
+    /// there, and about the Mac from `reads`. A session a device makes starts
+    /// as `setup` has it. A stream with more than `inFlight` waiting is
+    /// closed.
+    init(path: String, beamd: String?, reads: HostReads, setup: PaneSetup, inFlight: Int) {
         self.path = path
         self.beamd = beamd
         self.reads = reads
+        self.setup = setup
         self.inFlight = inFlight
     }
 
@@ -85,7 +88,9 @@ final class RemoteControl {
         case .list:
             asking.append((connection, stream))
             daemon?.send(frame.bytes)
-        case .end, .endAll, .create, .claim, .colors:
+        case .create(let create):
+            send(.create(setup.create(create, socket: path)))
+        case .end, .endAll, .claim, .colors:
             daemon?.send(frame.bytes)
         }
     }

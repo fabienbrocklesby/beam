@@ -88,6 +88,64 @@ struct ViewTests {
         }
     }
 
+    // MARK: A session a device makes
+
+    @Test func aSessionADeviceMakesHasAPanesEnvironmentAndItsAgentTyped() async throws {
+        let phone = Key()
+        try await withBeamd { beamd in
+            let home = beamd.shell.home
+            // A claude that says how it was started, and a Beam.app with the
+            // hooks helper and terminfo.
+            let bin = home.appending(path: "bin")
+            let helpers = home.appending(path: "Beam.app/Contents/Helpers")
+            for folder in [bin, helpers, home.appending(path: "Beam.app/Contents/Resources/terminfo")] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            for program in [bin.appending(path: "claude"), helpers.appending(path: "beam")] {
+                try Data("#!/bin/sh\necho \"claude with $# arguments\"\n".utf8).write(to: program)
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+            }
+            var environment = beamd.shell.variables
+            environment["PATH"] = bin.path + ":/usr/bin:/bin"
+            let setup = PaneSetup(
+                environment: environment, home: home.path, bundle: home.appending(path: "Beam.app"), shell: "/bin/sh")
+            try await withHost(devices: paired(phone), beamd: beamd, setup: setup) { host in
+                guard let (device, socket) = try await host.confirmed(phone) else {
+                    Issue.record("the device was not let in")
+                    return
+                }
+                let control: UInt32 = 1
+                let events = { device.frames(on: control).compactMap { try? $0.decode(ControlEvent.self) } }
+                await socket.wait(for: "the sessions") {
+                    device.receive(socket.take())
+                    return !events().isEmpty
+                }
+                let pane = PaneID()
+                let create = ControlRequest.Create(
+                    pane: pane, folder: home.path, environment: ["BEAM_PANE_ID=\(PaneID())", "SNEAKY=1"],
+                    size: phoneSize, agent: .claude)
+                for request in [ControlRequest.watch, .create(create)] {
+                    socket.send(try device.send(try DaemonFrame(.control, encoding: request), on: control))
+                }
+                await socket.wait(for: "the session to start") {
+                    device.receive(socket.take())
+                    return events().contains { event in
+                        guard case .started(let session) = event else { return false }
+                        return session.pane == pane
+                    }
+                }
+                let request = ViewRequest(pane: pane, size: phoneSize, scrollback: scrollback, offset: nil)
+                let (view, bytes) = try device.open(with: try DaemonFrame(.view, encoding: request))
+                socket.send(bytes)
+                await see("claude with 2 arguments", on: view, of: device, through: socket)
+                try type(
+                    #"echo "pane=$BEAM_PANE_ID sneaky=$SNEAKY term=$TERM""# + "\n", on: view, of: device,
+                    through: socket)
+                await see("pane=\(pane) sneaky= term=xterm-ghostty", on: view, of: device, through: socket)
+            }
+        }
+    }
+
     // MARK: Coming back
 
     // A phone that locks loses its connection. It comes back saying how

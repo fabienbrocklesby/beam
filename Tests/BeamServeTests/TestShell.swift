@@ -36,6 +36,15 @@ struct TestShell {
         environment = ["SHELL=\(shell.path)", "HOME=\(home.path)", "PATH=/usr/bin:/bin", "TERM=xterm-256color"]
     }
 
+    /// `environment` by name.
+    var variables: [String: String] {
+        Dictionary(
+            environment.map { entry in
+                let parts = entry.split(separator: "=", maxSplits: 1)
+                return (String(parts[0]), String(parts[1]))
+            }, uniquingKeysWith: { $1 })
+    }
+
     func remove() {
         try? FileManager.default.removeItem(at: home)
     }
