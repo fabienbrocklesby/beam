@@ -179,4 +179,29 @@ struct ServerTests {
             #expect(device.reply == HostReply(refusing: .unpaired))
         }
     }
+
+    // MARK: Its port
+
+    /// beam-serve forgets a port it could not have, so the next start takes
+    /// another.
+    @Test func aPortThatIsTakenIsSaidToHaveFailed() async throws {
+        try await withHost { host in
+            let parameters = NWParameters.tcp
+            let port = try #require(NWEndpoint.Port(rawValue: host.port))
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
+            let setup = PaneSetup(environment: [:], home: "/Users/me", bundle: URL(filePath: "/Gone.app"), shell: "")
+            let second = Server(
+                key: Key(), devices: PairedDevices(), listener: try NWListener(using: parameters), daemon: "/nowhere",
+                reads: .fake, setup: setup
+            ) { _ in }
+            defer { second.stop() }
+            var failed = false
+            second.onFailed = { [changes = host.changes] in
+                failed = true
+                changes.mark()
+            }
+            second.start()
+            await host.changes.wait(for: "the second listener to fail") { failed }
+        }
+    }
 }

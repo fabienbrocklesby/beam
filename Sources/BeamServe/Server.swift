@@ -59,6 +59,8 @@ final class Server {
     var onReady: ((UInt16) -> Void)?
     /// Each time the devices or the code on show may have changed.
     var onChange: (() -> Void)?
+    /// Once, when it cannot listen: the port is taken, say.
+    var onFailed: (() -> Void)?
 
     /// Serves `listener`, answering as `key`, and streams from the beamd at
     /// `daemon`, starting `beamd` when none runs there, and about the Mac
@@ -141,6 +143,7 @@ final class Server {
             onReady?(port)
         case .failed(let error):
             Logger.serve.fault("the listener failed: \(String(describing: error), privacy: .public)")
+            onFailed?()
         default:
             break
         }
