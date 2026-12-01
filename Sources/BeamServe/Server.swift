@@ -61,17 +61,17 @@ final class Server {
     var onChange: (() -> Void)?
 
     /// Serves `listener`, answering as `key`, and streams from the beamd at
-    /// `daemon`, starting `beamd` when none runs there. `devices` is the
-    /// list as it was read, nil when it could not be, and `save` is handed
-    /// the list each time it changes.
+    /// `daemon`, starting `beamd` when none runs there, and about the Mac
+    /// from `reads`. `devices` is the list as it was read, nil when it could
+    /// not be, and `save` is handed the list each time it changes.
     init(
         key: NoiseHandshake.PrivateKey, devices: PairedDevices?, listener: NWListener, daemon: String,
-        beamd: String? = nil, limits: Limits = Limits(), save: @escaping (PairedDevices) -> Void
+        beamd: String? = nil, reads: HostReads, limits: Limits = Limits(), save: @escaping (PairedDevices) -> Void
     ) {
         self.key = key
         self.listener = listener
         self.daemon = daemon
-        control = RemoteControl(path: daemon, beamd: beamd, inFlight: limits.inFlight)
+        control = RemoteControl(path: daemon, beamd: beamd, reads: reads, inFlight: limits.inFlight)
         self.limits = limits
         self.save = save
         listWasRead = devices != nil

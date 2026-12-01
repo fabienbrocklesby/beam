@@ -10,11 +10,16 @@ import os
 /// if none runs, and lets go once the last one has closed, so a beamd with
 /// nothing left to keep can still exit. A device may list the sessions,
 /// watch them, and make, end and claim one. Ending them all and setting the
-/// colours are Beam's: a stream that asks either is closed.
+/// colours are Beam's: a stream that asks either is closed. What a device
+/// asks about the Mac itself is answered here, from `HostReads`.
 final class RemoteControl {
     /// What a device may ask of beamd beyond the first three requests, when
     /// beamd takes it.
     private static let served: Set<ControlRequest.Feature> = [.watch, .create, .claim, .view]
+    /// What a device may ask that is answered here, whatever beamd takes.
+    private static let answered: Set<ControlRequest.Feature> = [.host, .agents, .folders, .listing]
+    /// One queue, so a device's answers come back in the order it asked.
+    private nonisolated static let reading = DispatchQueue(label: "dev.beam.terminal.serve.reads", qos: .userInitiated)
 
     private struct Stream {
         let connection: DeviceConnection
@@ -27,6 +32,7 @@ final class RemoteControl {
     /// beamd itself, started when nothing answers at `path`. Nil in tests.
     private let beamd: String?
     private let inFlight: Int
+    private let reads: HostReads
     private var daemon: DaemonConnection?
     private var started: (any DispatchSourceProcess)?
     /// What beamd takes beyond the first three requests, once it has said.
@@ -37,10 +43,12 @@ final class RemoteControl {
     private var asking: [(connection: DeviceConnection, stream: UInt32)?] = []
 
     /// Answers from the beamd at `path`, starting `beamd` when none runs
-    /// there. A stream with more than `inFlight` waiting is closed.
-    init(path: String, beamd: String?, inFlight: Int) {
+    /// there, and about the Mac from `reads`. A stream with more than
+    /// `inFlight` waiting is closed.
+    init(path: String, beamd: String?, reads: HostReads, inFlight: Int) {
         self.path = path
         self.beamd = beamd
+        self.reads = reads
         self.inFlight = inFlight
     }
 
@@ -68,13 +76,18 @@ final class RemoteControl {
         guard let request = try? frame.decode(ControlRequest.self), isServed(request) else {
             return close(stream, on: connection)
         }
-        if case .watch = request {
+        switch request {
+        case .watch:
             // beam-serve's own connection watches, for every device.
             streams[index].watches = true
-            return
+        case .host, .agents, .folders, .listing:
+            answer(request, on: stream, of: connection)
+        case .list:
+            asking.append((connection, stream))
+            daemon?.send(frame.bytes)
+        case .end, .endAll, .create, .claim, .colors:
+            daemon?.send(frame.bytes)
         }
-        if case .list = request { asking.append((connection, stream)) }
-        daemon?.send(frame.bytes)
     }
 
     /// The device closed `stream`, or it is closed here.
@@ -99,7 +112,22 @@ final class RemoteControl {
         case .list, .end: true
         case .watch, .create, .claim: request.isSupported(by: supports)
         case .endAll, .colors: false
-        case .host, .agents, .folders, .listing: false
+        case .host, .agents, .folders, .listing: true
+        }
+    }
+
+    /// Reads the answer off the main thread, and sends it on `stream` if
+    /// that is still open.
+    private func answer(_ request: ControlRequest, on stream: UInt32, of connection: DeviceConnection) {
+        let reads = reads
+        Self.reading.async { [weak self, weak connection] in
+            guard let answer = reads.answer(request), let frame = try? DaemonFrame(.control, encoding: answer) else {
+                return
+            }
+            DispatchQueue.main.async {
+                guard let self, let connection else { return }
+                self.send(frame, to: connection, on: stream)
+            }
         }
     }
 
@@ -144,7 +172,8 @@ final class RemoteControl {
             self.supports = supports
             if firstAnswer, ControlRequest.watch.isSupported(by: supports) { send(.watch) }
             guard !asking.isEmpty, let asker = asking.removeFirst() else { return }
-            let answer = ControlEvent.sessions(sessions, supports: supports.map { $0.intersection(Self.served) })
+            let features = (supports ?? []).intersection(Self.served).union(Self.answered)
+            let answer = ControlEvent.sessions(sessions, supports: features)
             guard let frame = try? DaemonFrame(.control, encoding: answer) else { return }
             send(frame, to: asker.connection, on: asker.stream)
         case .report:

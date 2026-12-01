@@ -25,12 +25,14 @@ final class TestHost {
 
     /// Nil when the server never came to listen, which is recorded. Its
     /// streams go to the beamd at `daemon`.
-    init?(devices: PairedDevices?, limits: Server.Limits, daemon: String) async throws {
+    init?(devices: PairedDevices?, limits: Server.Limits, daemon: String, reads: HostReads) async throws {
         // On this machine only: nothing here is for the network.
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         let listener = try NWListener(using: parameters)
-        server = Server(key: key, devices: devices, listener: listener, daemon: daemon, limits: limits) {
+        server = Server(
+            key: key, devices: devices, listener: listener, daemon: daemon, reads: reads, limits: limits
+        ) {
             [saved] list in
             saved.lists.append(list)
         }
@@ -83,9 +85,20 @@ func withHost(
     _ body: (TestHost) async throws -> Void
 ) async throws {
     let daemon = beamd?.path ?? FileManager.default.temporaryDirectory.appending(path: "no-beamd-\(UUID())").path
-    guard let host = try await TestHost(devices: devices, limits: limits, daemon: daemon) else { return }
+    guard let host = try await TestHost(devices: devices, limits: limits, daemon: daemon, reads: .fake) else {
+        return
+    }
     defer { host.server.stop() }
     try await body(host)
+}
+
+extension HostReads {
+    /// A Mac called Studio, with two agents, one workspace and one folder
+    /// that lists.
+    static let fake = HostReads(
+        name: "Studio", version: "0.3.0", home: "/Users/me", agents: { [.claude, .codex] },
+        folders: { [ControlEvent.Folder(name: "beam", path: "/Users/me/Code/beam")] },
+        listing: { $0 == "/Users/me/Code" ? ["beam", "site"] : nil })
 }
 
 /// A list of devices paired a while ago, each named Phone.

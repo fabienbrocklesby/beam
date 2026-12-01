@@ -47,7 +47,41 @@ struct ControlTests {
                 }
                 #expect(answers(on: stream, of: device).first?.map(\.pane) == [pane])
                 guard case .sessions(_, let supports) = events(on: stream, of: device).first else { return }
-                #expect(supports == [.watch, .create, .claim, .view])
+                #expect(supports == [.watch, .create, .claim, .view, .host, .agents, .folders, .listing])
+            }
+        }
+    }
+
+    @Test func aDeviceIsAnsweredWhatOnlyTheHostKnows() async throws {
+        let phone = Key()
+        try await withBeamd { beamd in
+            try await withHost(devices: paired(phone), beamd: beamd) { host in
+                guard let (device, socket) = try await host.confirmed(phone) else {
+                    Issue.record("the device was not let in")
+                    return
+                }
+                let requests = [
+                    ControlRequest.host, .agents, .folders, .listing(folder: "/Users/me/Code"),
+                    .listing(folder: "/Users/me/Gone"),
+                ]
+                for request in requests { try ask(request, on: stream, of: device, through: socket) }
+                let answers: () -> [ControlEvent] = {
+                    events(on: stream, of: device).filter { event in
+                        guard case .sessions = event else { return true }
+                        return false
+                    }
+                }
+                await socket.wait(for: "the answers") {
+                    device.receive(socket.take())
+                    return answers().count == requests.count
+                }
+                #expect(
+                    answers() == [
+                        .host(name: "Studio", version: "0.3.0", home: "/Users/me"), .agents([.claude, .codex]),
+                        .folders([ControlEvent.Folder(name: "beam", path: "/Users/me/Code/beam")]),
+                        .listing(folder: "/Users/me/Code", subfolders: ["beam", "site"]),
+                        .listing(folder: "/Users/me/Gone", subfolders: nil),
+                    ])
             }
         }
     }
