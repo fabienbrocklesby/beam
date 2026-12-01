@@ -17,6 +17,9 @@ cp "$bin_dir/BeamAttach" "$app/Contents/Helpers/beam-attach"
 cp "$bin_dir/BeamServe" "$app/Contents/Helpers/beam-serve"
 cp "$root/Resources/Info.plist" "$app/Contents/Info.plist"
 cp "$root/Resources/defaults.ghostty" "$app/Contents/Resources/defaults.ghostty"
+# What SMAppService registers while Remote Access is on.
+mkdir -p "$app/Contents/Library/LaunchAgents"
+cp "$root/Resources/dev.beam.serve.plist" "$app/Contents/Library/LaunchAgents/"
 minos="$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")"
 
 # The icon is an Icon Composer document. actool compiles it to Assets.car (the

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updates: AgentUpdates
     private let agentsMenu: AgentsMenu
     private let notifier = AgentNotifier()
+    let remoteAccess = RemoteAccess(bundle: .main)
     private var windowController: MainWindowController?
     /// Runs every pane's session; nil when beamd could not be reached, and
     /// then panes run their shell themselves and agents start without hooks.
@@ -41,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.windowController?.showUpdates()
         }
         installedAgents.onLoginPath = { [updates] in updates.start() }
+        remoteAccess.start()
         installedAgents.start { [updates] in updates.start() }
         StateSaver.load(.standard) { [self] store, loaded in
             guard let daemon = DaemonClient(bundle: .main) else {
