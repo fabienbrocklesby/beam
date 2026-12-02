@@ -1,14 +1,16 @@
 import BeamProtocol
 import GhosttyVt
 
-/// A terminal's render state and what was last read from it. Rows the render
-/// state says are unchanged are handed back as they were, so a read after
-/// one row's write costs one row.
+/// A terminal's render state and what was last read from it. A row the
+/// render state says is the same row, unchanged, is handed back as it was,
+/// so a read after one row's write costs one row.
 final class ViewportReader {
     private let state: GhosttyRenderState
     private let rowIterator: GhosttyRenderStateRowIterator
     private let rowCells: GhosttyRenderStateRowCells
     private var rows: [Viewport.Row] = []
+    /// Each of `rows`' identity, which stays with a row as it moves.
+    private var rowIDs: [GhosttyRenderStateRowId] = []
     /// The palette of the read under way, for the one colour render state
     /// leaves unresolved: an underline's.
     private var palette: [GhosttyColorRgb] = []
@@ -56,14 +58,22 @@ final class ViewportReader {
         palette = withUnsafeBytes(of: colors.palette) { Array($0.assumingMemoryBound(to: GhosttyColorRgb.self)) }
         // A full redraw comes with new colours, a resize, or a screen
         // switched: nothing kept from the last read still holds.
-        let kept = dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || rows.count != Int(count) ? [] : rows
+        let keeps = dirty != GHOSTTY_RENDER_STATE_DIRTY_FULL && rows.count == Int(count)
+        let kept = keeps ? rows : []
+        let keptIDs = keeps ? rowIDs : []
         var read: [Viewport.Row] = []
+        var readIDs: [GhosttyRenderStateRowId] = []
         read.reserveCapacity(Int(count))
+        readIDs.reserveCapacity(Int(count))
         while ghostty_render_state_row_iterator_next(rowIterator) {
             var rowDirty = true
             _ = ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &rowDirty)
+            var id = GhosttyRenderStateRowId()
+            _ = ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_ID, &id)
             let selection = rowSelection()
-            if !rowDirty, read.count < kept.count {
+            // Today a row that moves is marked as well, but render state
+            // promises only that an unmarked row with the same id is the same.
+            if !rowDirty, read.count < kept.count, Self.same(id, keptIDs[read.count]) {
                 // A row's selection is part of how it looks, whatever the
                 // render state marked.
                 var row = kept[read.count]
@@ -73,14 +83,21 @@ final class ViewportReader {
             } else {
                 read.append(Viewport.Row(cells: cells(), selection: selection, isChanged: true))
             }
+            readIDs.append(id)
         }
         // Cleaned only once read whole: a read that gave up leaves the rows
         // marked, and the next read takes them.
         _ = ghostty_render_state_clean(state)
         rows = read
+        rowIDs = readIDs
         return Viewport(
             foreground: color(colors.foreground), background: color(colors.background),
             cursorColor: colors.cursor_has_value ? color(colors.cursor) : nil, rows: read, cursor: cursor())
+    }
+
+    /// Whether two ids name the same row. A zero id names none.
+    private static func same(_ id: GhosttyRenderStateRowId, _ other: GhosttyRenderStateRowId) -> Bool {
+        id.bits.0 == other.bits.0 && id.bits.1 == other.bits.1 && (id.bits.0 != 0 || id.bits.1 != 0)
     }
 
     private func color(_ color: GhosttyColorRgb) -> TerminalColors.Color {
