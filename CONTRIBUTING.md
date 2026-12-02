@@ -17,9 +17,9 @@ make ghostty                                    # libghostty, a few minutes
 make run
 ```
 
-You need Xcode with its iOS platform (`make check` builds what a phone runs)
-and Zig (the version in `vendor/ghostty/build.zig.zon`). Nothing else gets
-installed.
+You need Xcode with its iOS platform (`make check` compiles the phone's parts
+for iOS) and Zig (the version in `vendor/ghostty/build.zig.zon`). Nothing else
+gets installed.
 
 ## Structure
 
