@@ -4,7 +4,8 @@ import BeamTerminal
 import UIKit
 
 /// A terminal's screen, drawn by Beam's renderer: as many cells as fit in the
-/// safe area from its top left, and the background everywhere else.
+/// safe area, centred across it from its top, and the background everywhere
+/// else.
 ///
 /// UIKit hands `draw(_:)` the whole view whatever was invalidated, so a frame
 /// draws every row, and one is asked for only when a read finds a row to
@@ -110,9 +111,13 @@ final class TerminalView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext(), let renderer, let viewport else { return }
+        let area = bounds.inset(by: safeAreaInsets)
+        let width = CGFloat(viewport.rows.first?.cells.count ?? 0) * renderer.metrics.width
+        // What the columns leave is split between the sides, as Ghostty
+        // balances its padding. The rows stay at the top, so the text holds
+        // still while the keyboard moves the bottom.
         let grid = CGRect(
-            x: safeAreaInsets.left, y: safeAreaInsets.top,
-            width: CGFloat(viewport.rows.first?.cells.count ?? 0) * renderer.metrics.width,
+            x: area.minX + max(0, (area.width - width) / 2), y: area.minY, width: width,
             height: CGFloat(viewport.rows.count) * renderer.metrics.height)
         // Everything but the grid, a pixel past the bounds and a pixel under
         // the grid's edges, so no pixel is left half covered: bounds that are
