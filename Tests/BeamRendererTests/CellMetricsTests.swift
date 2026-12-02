@@ -32,6 +32,18 @@ struct CellMetricsTests {
         #expect(abs(CellMetrics(font: font, scale: scale).width - advance.width) <= 0.5 / scale)
     }
 
+    // Apple Color Emoji has no "M".
+    @Test func aFontWithoutAnMHasCellsAsWideAsItsSpace() {
+        let emoji = CTFontCreateWithName("AppleColorEmoji" as CFString, 13, nil)
+        var character: UniChar = 0x20
+        var glyph: CGGlyph = 0
+        var advance = CGSize.zero
+        #expect(CTFontGetGlyphsForCharacters(emoji, &character, &glyph, 1))
+        CTFontGetAdvancesForGlyphs(emoji, .horizontal, &glyph, &advance, 1)
+        #expect(advance.width > 1)
+        #expect(abs(CellMetrics(font: emoji, scale: 2).width - advance.width) <= 0.25)
+    }
+
     @Test(arguments: [1.0, 2.0, 3.0])
     func aCellIsJustTallEnoughForALine(scale: CGFloat) {
         let line = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)

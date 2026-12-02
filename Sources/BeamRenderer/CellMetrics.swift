@@ -17,17 +17,20 @@ public struct CellMetrics: Equatable, Sendable {
     /// From the bottom of a cell up to the bottom of a strike.
     public var strikethrough: CGFloat
 
-    /// `font` is any monospaced font, its cells as wide as its "M".
+    /// `font` is any monospaced font, its cells as wide as its "M", or its
+    /// space when it has no "M".
     public init(font: CTFont, scale: CGFloat) {
         func pixels(_ points: CGFloat, _ rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> CGFloat {
             (points * scale).rounded(rule) / scale
         }
         let pixel = 1 / scale
-        var character: UniChar = 0x4D
-        var glyph: CGGlyph = 0
         var advance = CGSize.zero
-        if CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) {
-            CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &advance, 1)
+        for var character: UniChar in [0x4D, 0x20] {
+            var glyph: CGGlyph = 0
+            if CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) {
+                CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &advance, 1)
+                break
+            }
         }
         let ascent = CTFontGetAscent(font)
         let descent = CTFontGetDescent(font)
