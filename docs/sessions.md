@@ -315,6 +315,7 @@ terminal has the cursor at the prompt.
 - `BeamCore`: attach header, who owns a session's size, the
   folder a shell reports, report store, pane environment (zsh injection),
   restore choice (attach or resume), the instance lock.
+- `BeamTerminalTests`: libghostty-vt's answers, events and copies.
 - `BeamDaemonTests`: the replay through a real libghostty-vt terminal; a
   session with a pane and viewers, over socket pairs on a real pty running a
   shell scripted for the tests; beamd's connections against a daemon in the

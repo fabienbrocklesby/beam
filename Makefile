@@ -29,7 +29,7 @@ test:
 # What a phone is built from, compiled for iOS, so nothing only a Mac has
 # gets into it. In a build folder of its own, which leaves the Mac's alone.
 ios:
-	swift build --target BeamProtocol --triple arm64-apple-ios \
+	swift build --target BeamProtocol --target BeamTerminal --triple arm64-apple-ios \
 		--sdk "$$(xcrun --sdk iphoneos --show-sdk-path)" --scratch-path .build/ios
 
 # Everything a commit must pass. The pre-commit hook runs the fast half.

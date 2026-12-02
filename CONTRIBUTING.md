@@ -17,9 +17,9 @@ make ghostty                                    # libghostty, a few minutes
 make run
 ```
 
-You need Xcode with its iOS platform (`make check` builds the protocol for a
-phone) and Zig (the version in `vendor/ghostty/build.zig.zon`). Nothing else
-gets installed.
+You need Xcode with its iOS platform (`make check` builds what a phone runs)
+and Zig (the version in `vendor/ghostty/build.zig.zon`). Nothing else gets
+installed.
 
 ## Structure
 
@@ -34,8 +34,11 @@ Sources/BeamCore/        Pure Swift: Foundation, plus CoreGraphics for geometry
                          tested.
 Sources/Beam/            The AppKit app, one folder per feature
                          (App/, Ghostty/, Workspace/, Sidebar/, ...).
-Sources/Beam/Ghostty/    The only code that imports GhosttyKit or calls ghostty_*.
-                         The rest of the app talks to it in Swift.
+Sources/Beam/Ghostty/    The only code that imports GhosttyKit. The rest of the
+                         app talks to it in Swift.
+Sources/BeamTerminal/    libghostty-vt wrapped once: beamd's copy of each
+                         session's screen, and the phone's terminal. The only
+                         other code that calls ghostty_*. Built for iOS too.
 Sources/BeamDaemon/      beamd, which owns every pane's pty (docs/sessions.md).
 Sources/BeamAttach/      beam-attach, the C byte pump each pane runs.
 Sources/SessionSpawn/    How beamd starts a session's shell (C, since it forks).
@@ -56,7 +59,7 @@ make app      # build/Beam.app (release)
 make run      # build and launch
 make test     # swift test
 make format   # swift format, in place
-make ios      # the protocol, built for iOS
+make ios      # the protocol and the terminal, built for iOS
 make check    # lint, dash check, tests, iOS build, release build, bundle budget
 make bench    # idle memory against its budget
 make launch   # cold launch time against its budget

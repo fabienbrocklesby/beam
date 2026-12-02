@@ -23,10 +23,19 @@ let package = Package(
             path: "vendor/ghostty/macos/GhosttyVt.xcframework"
         ),
         // What a host and its clients say to each other, a phone among them:
-        // Foundation and CryptoKit only, and the one target built for iOS.
+        // Foundation and CryptoKit only, and built for iOS.
         .target(
             name: "BeamProtocol",
             swiftSettings: strict
+        ),
+        // libghostty-vt wrapped once: beamd's copy of every session's screen,
+        // and the phone's terminal. Built for iOS too, so nothing only a Mac
+        // has gets into it.
+        .target(
+            name: "BeamTerminal",
+            dependencies: ["BeamProtocol", "GhosttyVt"],
+            swiftSettings: strict,
+            linkerSettings: [.linkedLibrary("c++")]
         ),
         // Pure Swift: models, state machines, persistence. No AppKit, no GhosttyKit.
         .target(
@@ -74,9 +83,8 @@ let package = Package(
         // everything on the main queue, like the app.
         .executableTarget(
             name: "BeamDaemon",
-            dependencies: ["BeamCore", "BeamProtocol", "GhosttyVt", "SessionSpawn"],
-            swiftSettings: strict + [.defaultIsolation(MainActor.self)],
-            linkerSettings: [.linkedLibrary("c++")]
+            dependencies: ["BeamCore", "BeamProtocol", "BeamTerminal", "SessionSpawn"],
+            swiftSettings: strict + [.defaultIsolation(MainActor.self)]
         ),
         // beam-serve, bundled as Beam.app/Contents/Helpers/beam-serve: what a
         // paired device connects to, and the only process that listens on the
@@ -111,6 +119,11 @@ let package = Package(
             swiftSettings: strict
         ),
         .testTarget(
+            name: "BeamTerminalTests",
+            dependencies: ["BeamTerminal", "BeamProtocol"],
+            swiftSettings: strict
+        ),
+        .testTarget(
             name: "SessionSpawnTests",
             dependencies: ["SessionSpawn"],
             swiftSettings: strict
@@ -121,10 +134,10 @@ let package = Package(
             dependencies: ["BeamServe", "BeamDaemon", "BeamCore", "BeamProtocol"],
             swiftSettings: strict
         ),
-        // The beamd code that calls libghostty-vt, so these run it for real.
+        // beamd itself, run for real: real shells, libghostty-vt.
         .testTarget(
             name: "BeamDaemonTests",
-            dependencies: ["BeamDaemon", "BeamCore", "BeamProtocol"],
+            dependencies: ["BeamDaemon", "BeamCore", "BeamProtocol", "BeamTerminal"],
             swiftSettings: strict
         ),
     ]

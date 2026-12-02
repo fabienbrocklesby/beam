@@ -1,5 +1,6 @@
 import BeamCore
 import BeamProtocol
+import BeamTerminal
 import Darwin
 import Dispatch
 import os
@@ -33,7 +34,7 @@ final class Session {
 
     let pane: Pane.ID
     private let pty: PseudoTerminal
-    private let terminal: VirtualTerminal
+    private let terminal: Terminal
     private let output: any DispatchSourceRead
     private let input: Writer
     private let exit: any DispatchSourceProcess
@@ -81,7 +82,7 @@ final class Session {
         let size = size.bounded
         self.pane = pane
         ownership = SizeOwnership(size: size)
-        terminal = try VirtualTerminal(size: size)
+        terminal = try Terminal(session: size)
         pty = try PseudoTerminal.spawn(environment: environment, directory: directory, size: size)
         folder = pty.directory
         // Closed once both are cancelled, which happens only as the session

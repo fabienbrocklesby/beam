@@ -1,18 +1,19 @@
 import BeamCore
 import BeamProtocol
+import BeamTerminal
 import Testing
 
 @testable import BeamDaemon
 
 @MainActor
-struct VirtualTerminalTests {
+struct TerminalReplayTests {
     private let size = WindowSize(columns: 80, rows: 24, width: 800, height: 480)
 
     /// A pane fed the replay, as beam-attach feeds Ghostty's terminal.
-    private func reattached(after output: String) throws -> VirtualTerminal {
-        let session = try VirtualTerminal(size: size)
+    private func reattached(after output: String) throws -> Terminal {
+        let session = try Terminal(session: size)
         Array(output.utf8).withUnsafeBytes { session.write($0) }
-        let pane = try VirtualTerminal(size: size)
+        let pane = try Terminal(session: size)
         session.replay().withUnsafeBytes { pane.write($0) }
         return pane
     }
@@ -34,36 +35,10 @@ struct VirtualTerminalTests {
         #expect(!pane.isCursorAtPrompt)
     }
 
-    private func session(after output: String) throws -> VirtualTerminal {
-        let session = try VirtualTerminal(size: size)
+    private func session(after output: String) throws -> Terminal {
+        let session = try Terminal(session: size)
         Array(output.utf8).withUnsafeBytes { session.write($0) }
         return session
-    }
-
-    // Ghostty's own terminal clusters graphemes (mode 2027, on by its default
-    // `grapheme-width-method`), so a pane's cursor sits two cells after an
-    // emoji made of several. A session that counted each part would wrap
-    // lines elsewhere and replay the cursor into the wrong column.
-    @Test func aJoinedEmojiTakesTwoCellsAsItDoesInAPane() throws {
-        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
-        #expect(try session(after: family).cursor.column == 2)
-    }
-
-    @Test func aFlagTakesTwoCells() throws {
-        #expect(try session(after: "\u{1F1F3}\u{1F1FF}").cursor.column == 2)
-    }
-
-    // A program's full reset puts every mode back to its default, and a pane's
-    // default is clustering on.
-    @Test func graphemesStillClusterAfterAFullReset() throws {
-        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
-        #expect(try session(after: "\u{1b}c" + family).cursor.column == 2)
-    }
-
-    // A program may still turn clustering off for itself, as it can in a pane.
-    @Test func aProgramCanTurnClusteringOff() throws {
-        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
-        #expect(try session(after: "\u{1b}[?2027l" + family).cursor.column == 6)
     }
 
     /// Sixty styled commands and their output, so most of it is scrollback,
@@ -77,22 +52,22 @@ struct VirtualTerminalTests {
         "\u{1b}[2J\u{1b}[H\u{1b}[?2004h\u{1b}[3;5H\u{1b}[1mFULL SCREEN\u{1b}[0m\u{1b}[10;1Hbody one\r\nbody two"
         + "\u{1b}[23;1H> typing here"
 
-    private func feed(_ terminal: VirtualTerminal, _ bytes: [UInt8]) {
+    private func feed(_ terminal: Terminal, _ bytes: [UInt8]) {
         bytes.withUnsafeBytes { terminal.write($0) }
     }
 
-    private func feed(_ terminal: VirtualTerminal, _ text: String) {
+    private func feed(_ terminal: Terminal, _ text: String) {
         feed(terminal, Array(text.utf8))
     }
 
     /// A pane fed `session`'s replay, as beam-attach feeds Ghostty's terminal.
-    private func pane(attachedTo session: VirtualTerminal) throws -> VirtualTerminal {
-        let pane = try VirtualTerminal(size: size)
+    private func pane(attachedTo session: Terminal) throws -> Terminal {
+        let pane = try Terminal(session: size)
         feed(pane, session.replay())
         return pane
     }
 
-    private func expectSameScreen(_ pane: VirtualTerminal, _ session: VirtualTerminal) {
+    private func expectSameScreen(_ pane: Terminal, _ session: Terminal) {
         #expect(pane.isOnAlternateScreen == session.isOnAlternateScreen)
         #expect(pane.text == session.text)
         #expect(pane.scrollbackRows == session.scrollbackRows)
@@ -223,14 +198,14 @@ struct VirtualTerminalTests {
 
     /// A viewer fed `session`'s replay with at most `scrollback` rows above
     /// the screen.
-    private func viewer(of session: VirtualTerminal, scrollback: Int) throws -> VirtualTerminal {
-        let viewer = try VirtualTerminal(size: size)
+    private func viewer(of session: Terminal, scrollback: Int) throws -> Terminal {
+        let viewer = try Terminal(session: size)
         feed(viewer, session.replay(scrollback: scrollback))
         return viewer
     }
 
     /// The viewer shows the end of what the session holds, and its cursor.
-    private func expectSameScreenWithLessAboveIt(_ viewer: VirtualTerminal, _ session: VirtualTerminal) {
+    private func expectSameScreenWithLessAboveIt(_ viewer: Terminal, _ session: Terminal) {
         #expect(viewer.isOnAlternateScreen == session.isOnAlternateScreen)
         #expect(session.text.hasSuffix(viewer.text))
         #expect(viewer.cursor.column == session.cursor.column)
@@ -289,69 +264,8 @@ struct VirtualTerminalTests {
         expectSameScreenWithLessAboveIt(viewer, session)
     }
 
-    /// What `terminal` writes back to the program that sent `query`.
-    private func answer(to query: String, from terminal: VirtualTerminal) -> String {
-        var answer: [UInt8] = []
-        terminal.onAnswer = { answer += $0 }
-        feed(terminal, query)
-        return String(decoding: answer, as: UTF8.self)
-    }
-
-    // With no pane attached the session's own terminal is the only one that
-    // can answer, and an agent asks how big its terminal is on every resize:
-    // in cells, in pixels, and the size of one cell.
-    @Test(arguments: [
-        ("\u{1b}[18t", "\u{1b}[8;24;80t"),
-        ("\u{1b}[14t", "\u{1b}[4;480;800t"),
-        ("\u{1b}[16t", "\u{1b}[6;20;10t"),
-    ])
-    func aSessionWithNoPaneSaysHowBigItIs(query: String, expected: String) throws {
-        #expect(try answer(to: query, from: VirtualTerminal(size: size)) == expected)
-    }
-
-    @Test func theSizeItGivesFollowsAResize() throws {
-        let session = try VirtualTerminal(size: size)
-        session.resize(WindowSize(columns: 51, rows: 30, width: 408, height: 510))
-        #expect(answer(to: "\u{1b}[18t", from: session) == "\u{1b}[8;30;51t")
-        #expect(answer(to: "\u{1b}[16t", from: session) == "\u{1b}[6;17;8t")
-    }
-
-    // A program that asks to be told of every resize (mode 2048) is told the
-    // size at once, and again when it changes.
-    @Test func aProgramThatAsksIsToldOfEachResize() throws {
-        let session = try VirtualTerminal(size: size)
-        #expect(answer(to: "\u{1b}[?2048h", from: session) == "\u{1b}[48;24;80;480;800t")
-        var report: [UInt8] = []
-        session.onAnswer = { report += $0 }
-        session.resize(WindowSize(columns: 51, rows: 30, width: 408, height: 510))
-        #expect(String(decoding: report, as: UTF8.self) == "\u{1b}[48;30;51;510;408t")
-    }
-
     private let foreground = ReplaySequence.Color(red: 0xd0, green: 0xd1, blue: 0xd2)
     private let background = ReplaySequence.Color(red: 0x1a, green: 0x1b, blue: 0x26)
-
-    // An agent picks light or dark from the background colour (OSC 11), and
-    // some ask for the text colour too (OSC 10). The session's terminal has
-    // no colours of its own, so it is given those of whoever looks at it.
-    @Test func aSessionGivenColoursAnswersWithThem() throws {
-        let session = try VirtualTerminal(size: size)
-        session.setColors(foreground: foreground, background: background)
-        #expect(answer(to: "\u{1b}]10;?\u{1b}\\", from: session) == "\u{1b}]10;rgb:d0d0/d1d1/d2d2\u{1b}\\")
-        #expect(answer(to: "\u{1b}]11;?\u{1b}\\", from: session) == "\u{1b}]11;rgb:1a1a/1b1b/2626\u{1b}\\")
-    }
-
-    // A program's full reset must not leave the next one without an answer.
-    @Test func theColoursOutliveAFullReset() throws {
-        let session = try VirtualTerminal(size: size)
-        session.setColors(foreground: foreground, background: background)
-        #expect(answer(to: "\u{1b}c\u{1b}]11;?\u{1b}\\", from: session) == "\u{1b}]11;rgb:1a1a/1b1b/2626\u{1b}\\")
-    }
-
-    // Better no answer than a wrong one: a program that hears nothing falls
-    // back to its own default, as it does in any terminal without OSC 11.
-    @Test func aSessionGivenNoColoursLeavesTheQuestionUnanswered() throws {
-        #expect(try answer(to: "\u{1b}]11;?\u{1b}\\", from: VirtualTerminal(size: size)).isEmpty)
-    }
 
     // They are for answering with, not for showing: a pane keeps its theme.
     @Test func theColoursAreNoPartOfTheReplay() throws {
@@ -359,50 +273,5 @@ struct VirtualTerminalTests {
         let coloured = try session(after: shellHistory)
         coloured.setColors(foreground: foreground, background: background)
         #expect(coloured.replay() == plain.replay())
-    }
-
-    // MARK: Title and folder
-
-    // What a session is listed under on a client that has no pane for it.
-    @Test func aTitleAProgramSetsIsKeptAndEachChangeIsSaid() throws {
-        let session = try VirtualTerminal(size: size)
-        #expect(session.title == nil)
-        var changes = 0
-        session.onTitleChange = { changes += 1 }
-        feed(session, "\u{1b}]2;claude\u{1b}\\")
-        #expect(session.title == "claude")
-        #expect(changes == 1)
-        feed(session, "\u{1b}]0;zsh\u{07}hello")
-        #expect(session.title == "zsh")
-        #expect(changes == 2)
-    }
-
-    // Kept as the shell wrote it: reading it is `FolderReport`'s.
-    @Test func whatAShellWritesToSayWhereItIsIsKeptAndEachReportIsSaid() throws {
-        let session = try VirtualTerminal(size: size)
-        #expect(session.folderReport.isEmpty)
-        var reports = 0
-        session.onFolderReport = { reports += 1 }
-        feed(session, "\u{1b}]7;kitty-shell-cwd://studio.local/Users/me/My Code\u{07}")
-        #expect(session.folderReport == "kitty-shell-cwd://studio.local/Users/me/My Code")
-        #expect(reports == 1)
-        feed(session, "\u{1b}]7;\u{07}")
-        #expect(session.folderReport.isEmpty)
-        #expect(reports == 2)
-    }
-
-    // libghostty-vt clears both on a full reset and calls neither callback
-    // for it, so a title or a folder would stay announced after it had gone.
-    @Test func aFullResetTakesTheTitleAndTheFolderAndSaysSo() throws {
-        let session = try session(after: "\u{1b}]2;claude\u{1b}\\\u{1b}]7;file://studio.local/tmp\u{07}")
-        var titles = 0
-        var reports = 0
-        session.onTitleChange = { titles += 1 }
-        session.onFolderReport = { reports += 1 }
-        feed(session, "\u{1b}c")
-        #expect(session.title == nil)
-        #expect(session.folderReport.isEmpty)
-        #expect(titles == 1)
-        #expect(reports == 1)
     }
 }

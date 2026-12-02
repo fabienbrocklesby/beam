@@ -1,5 +1,6 @@
 import BeamCore
 import BeamProtocol
+import BeamTerminal
 import Darwin
 import Foundation
 import Testing
@@ -162,10 +163,10 @@ struct SessionTests {
             session.attach(all, viewing: ViewRequest(pane: session.pane, size: phone))
             await everything.wait(for: "the whole screen") { everything.viewed.contains("filled") }
 
-            let shown = try VirtualTerminal(size: mac)
+            let shown = try Terminal(session: mac)
             bounded.output.withUnsafeBytes { shown.write($0) }
             #expect(shown.scrollbackRows == 5)
-            let whole = try VirtualTerminal(size: mac)
+            let whole = try Terminal(session: mac)
             everything.output.withUnsafeBytes { whole.write($0) }
             #expect(whole.scrollbackRows > 250)
         }
