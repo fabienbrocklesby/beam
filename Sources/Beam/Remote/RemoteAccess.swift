@@ -10,8 +10,8 @@ import os
 /// from: once that file is replaced or moved launchd can no longer start it,
 /// and `status` still says enabled. So at each launch Beam asks the
 /// beam-serve that answers which build it is, and registers again when it is
-/// not this one at this place, which shows the user launchd's notification
-/// again.
+/// not this one at this place, or when none answers and this is not the build
+/// it registered last. That shows the user launchd's notification again.
 final class RemoteAccess {
     nonisolated enum State: Sendable {
         case off
@@ -29,6 +29,9 @@ final class RemoteAccess {
     }
 
     private nonisolated static let plist = "dev.beam.serve.plist"
+    /// The build last registered, so a beam-serve not up yet is not taken
+    /// for one launchd cannot start.
+    private nonisolated static let registeredKey = "RemoteAccessRegisteredBuild"
     /// launchd and the helper's file are asked off the main thread, in order.
     private static let queue = DispatchQueue(label: "dev.beam.terminal.remote")
     private let helper: URL
@@ -69,11 +72,12 @@ final class RemoteAccess {
     }
 
     func set(on: Bool) {
-        Self.queue.async { [weak self] in
+        Self.queue.async { [weak self, helper] in
             let service = SMAppService.agent(plistName: Self.plist)
             do {
                 if on {
                     try service.register()
+                    Self.registered(helper: helper)
                 } else {
                     try service.unregister()
                 }
@@ -85,9 +89,9 @@ final class RemoteAccess {
         }
     }
 
-    /// How it stands, after registering it again when the beam-serve that
-    /// answers, if any, is not the one at `helper`. Waiting for the user's
-    /// approval in Login Items is left alone.
+    /// How it stands, after registering it again when the one at `helper` is
+    /// not what launchd runs (`ServeBuild.isRegistered`). Waiting for the
+    /// user's approval in Login Items is left alone.
     private nonisolated static func repair(helper: URL, socket: String) -> State {
         let service = SMAppService.agent(plistName: plist)
         let status = service.status
@@ -99,16 +103,32 @@ final class RemoteAccess {
             Logger.app.fault("could not read beam-serve in the bundle: \(error, privacy: .public)")
             return .on
         }
-        if case .build(let running) = try? ServeSocket.ask(.build, at: socket, timeout: 2), running == own {
-            return .on
+        var running: ServeBuild?
+        if case .build(let build) = try? ServeSocket.ask(.build, at: socket, timeout: 2) {
+            running = build
         }
+        let last = UserDefaults.standard.data(forKey: registeredKey).flatMap {
+            try? JSONDecoder().decode(ServeBuild.self, from: $0)
+        }
+        guard !own.isRegistered(answering: running, lastRegistered: last) else { return .on }
         Logger.app.info("beam-serve is not this build at this place, so it is registered again")
         do {
             try service.unregister()
             try service.register()
+            registered(helper: helper)
         } catch {
             Logger.app.error("could not register beam-serve again: \(error, privacy: .public)")
         }
         return State(service.status)
+    }
+
+    /// Remembers that the build at `helper` is the one registered.
+    private nonisolated static func registered(helper: URL) {
+        do {
+            let build = try ServeBuild(executable: helper)
+            UserDefaults.standard.set(try JSONEncoder().encode(build), forKey: registeredKey)
+        } catch {
+            Logger.app.error("could not note which beam-serve is registered: \(error, privacy: .public)")
+        }
     }
 }

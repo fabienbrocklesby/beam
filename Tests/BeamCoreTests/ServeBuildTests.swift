@@ -31,4 +31,22 @@ struct ServeBuildTests {
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: helper)
         #expect(try ServeBuild(executable: link) == ServeBuild(executable: helper))
     }
+
+    @Test func aBeamServeThatAnswersSaysWhetherThisBuildIsRegistered() {
+        let this = ServeBuild(path: "/Applications/Beam.app/Contents/Helpers/beam-serve", hash: "b")
+        let older = ServeBuild(path: this.path, hash: "a")
+        #expect(this.isRegistered(answering: this, lastRegistered: older))
+        #expect(!this.isRegistered(answering: older, lastRegistered: this))
+    }
+
+    /// A registration pinned to a build that was replaced leaves launchd
+    /// unable to start anything, but so does a beam-serve still starting, as
+    /// at login: only the first is registered again.
+    @Test func withNoAnswerThisBuildIsRegisteredWhenItWasLast() {
+        let this = ServeBuild(path: "/Applications/Beam.app/Contents/Helpers/beam-serve", hash: "b")
+        let moved = ServeBuild(path: "/Users/me/Downloads/Beam.app/Contents/Helpers/beam-serve", hash: "b")
+        #expect(this.isRegistered(answering: nil, lastRegistered: this))
+        #expect(!this.isRegistered(answering: nil, lastRegistered: moved))
+        #expect(!this.isRegistered(answering: nil, lastRegistered: nil))
+    }
 }
