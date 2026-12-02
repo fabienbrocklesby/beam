@@ -39,6 +39,10 @@ Sources/Beam/Ghostty/    The only code that imports GhosttyKit. The rest of the
 Sources/BeamTerminal/    libghostty-vt wrapped once: beamd's copy of each
                          session's screen, and the phone's terminal. The only
                          other code that calls ghostty_*. Built for iOS too.
+Sources/BeamRenderer/    A terminal's viewport drawn with CoreText into any
+                         CGContext: the phone's terminal. No UIKit, and apart
+                         from BeamTerminal so beamd never loads CoreText.
+                         Built for iOS too.
 Sources/BeamDaemon/      beamd, which owns every pane's pty (docs/sessions.md).
 Sources/BeamAttach/      beam-attach, the C byte pump each pane runs.
 Sources/SessionSpawn/    How beamd starts a session's shell (C, since it forks).

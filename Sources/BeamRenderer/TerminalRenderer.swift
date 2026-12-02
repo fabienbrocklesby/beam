@@ -1,0 +1,152 @@
+import BeamProtocol
+import BeamTerminal
+import CoreGraphics
+import CoreText
+import Foundation
+
+/// Draws a terminal's `Viewport` with CoreText into a `CGContext`: every row,
+/// or only those that changed since its last draw into the same pixels.
+///
+/// It draws in CoreGraphics' own space, origin bottom left and y up, in
+/// points, with the scale in the context's transform. The grid fills the
+/// rectangle from the origin to `metrics` times its columns and rows, row 0
+/// at the top, so a view whose y runs down flips its context about the
+/// grid's height first.
+public final class TerminalRenderer {
+    /// A cell's colours once inverse, the selection, a block cursor and faint
+    /// have had their say.
+    struct Paint {
+        var text: TerminalColors.Color
+        var background: TerminalColors.Color
+    }
+
+    public let metrics: CellMetrics
+    /// The selection's colours. Nil draws it as Ghostty does without a theme:
+    /// the viewport's background on its foreground.
+    public var selectionForeground: TerminalColors.Color?
+    public var selectionBackground: TerminalColors.Color?
+
+    let scale: CGFloat
+    /// Regular, bold, italic and bold italic, as `face(for:)` counts them.
+    let faces: [CTFont]
+    /// How many rows the last draw drew from, and where its cursor was. Nil
+    /// before the first.
+    private var drawn: (rows: Int, cursor: Viewport.Cursor?)?
+
+    /// `font` is any monospaced font. `scale` is the context's pixels to a
+    /// point, which the cells are rounded to.
+    public init(font: CTFont, scale: CGFloat) {
+        metrics = CellMetrics(font: font, scale: scale)
+        self.scale = scale
+        let styles: [CTFontSymbolicTraits] = [[], .traitBold, .traitItalic, [.traitBold, .traitItalic]]
+        faces = styles.map { traits in
+            guard !traits.isEmpty else { return font }
+            return CTFontCreateCopyWithSymbolicTraits(font, 0, nil, traits, [.traitBold, .traitItalic]) ?? font
+        }
+    }
+
+    /// The rows a draw of only what changed draws: those the viewport says
+    /// changed, and those the cursor left or reached since the last draw,
+    /// which no row's change covers. Every row before the first draw, and
+    /// when the viewport's height changed.
+    public func changedRows(in viewport: Viewport) -> IndexSet {
+        guard let drawn, drawn.rows == viewport.rows.count else {
+            return IndexSet(integersIn: viewport.rows.indices)
+        }
+        var rows = IndexSet(viewport.rows.indices.filter { viewport.rows[$0].isChanged })
+        if viewport.cursor != drawn.cursor {
+            for cursor in [drawn.cursor, viewport.cursor].compactMap(\.self)
+            where viewport.rows.indices.contains(cursor.row) {
+                rows.insert(cursor.row)
+            }
+        }
+        return rows
+    }
+
+    /// Draws every row of `viewport`, or only `changedRows(in:)` into pixels
+    /// that still hold the last draw. Each row is drawn whole, its own
+    /// background first, and nothing it draws reaches another row.
+    public func draw(_ viewport: Viewport, in context: CGContext, onlyChangedRows: Bool = false) {
+        let rows = onlyChangedRows ? changedRows(in: viewport) : IndexSet(integersIn: viewport.rows.indices)
+        context.saveGState()
+        // A phone never smooths glyphs; a Mac's bitmap would, and look bolder.
+        context.setShouldSmoothFonts(false)
+        for row in rows {
+            draw(row: row, of: viewport, in: context)
+        }
+        context.restoreGState()
+        drawn = (viewport.rows.count, viewport.cursor)
+    }
+
+    private func draw(row index: Int, of viewport: Viewport, in context: CGContext) {
+        let row = viewport.rows[index]
+        let bottom = CGFloat(viewport.rows.count - 1 - index) * metrics.height
+        let cursor = viewport.cursor.flatMap { $0.row == index ? $0 : nil }
+        let cursorColumns = cursor.flatMap { columns(under: $0, in: row) }
+        let block = cursor?.shape == .block ? cursorColumns : nil
+        let paints = row.cells.indices.map { paint(column: $0, of: row, in: viewport, block: block) }
+        context.saveGState()
+        context.clip(
+            to: CGRect(x: 0, y: bottom, width: CGFloat(row.cells.count) * metrics.width, height: metrics.height))
+        fillBackgrounds(paints, of: viewport, bottom: bottom, in: context)
+        drawText(of: row, paints: paints, bottom: bottom, in: context)
+        drawLines(of: row, paints: paints, bottom: bottom, in: context)
+        if let cursor, let cursorColumns {
+            drawCursor(
+                cursor.shape, over: cursorColumns, color: viewport.cursorColor ?? viewport.foreground, bottom: bottom,
+                in: context)
+        }
+        context.restoreGState()
+    }
+
+    /// The columns a cursor covers: both cells of a wide character, from its
+    /// first.
+    private func columns(under cursor: Viewport.Cursor, in row: Viewport.Row) -> ClosedRange<Int>? {
+        let first = cursor.isOnWideTail ? cursor.column - 1 : cursor.column
+        guard row.cells.indices.contains(first) else { return nil }
+        return first...(row.cells[first].width == .wide ? min(first + 1, row.cells.count - 1) : first)
+    }
+
+    private func paint(column: Int, of row: Viewport.Row, in viewport: Viewport, block: ClosedRange<Int>?) -> Paint {
+        let cell = row.cells[column]
+        var paint = Paint(
+            text: cell.foreground ?? viewport.foreground, background: cell.background ?? viewport.background)
+        if cell.style.contains(.inverse) {
+            swap(&paint.text, &paint.background)
+        }
+        if row.selection?.contains(column) == true {
+            paint = Paint(
+                text: selectionForeground ?? viewport.background,
+                background: selectionBackground ?? viewport.foreground)
+        }
+        if block?.contains(column) == true {
+            paint = Paint(text: paint.background, background: viewport.cursorColor ?? viewport.foreground)
+        }
+        if cell.style.contains(.faint) {
+            paint.text = paint.text.halfway(to: paint.background)
+        }
+        return paint
+    }
+
+    /// The row's own background, then each run of cells that has another.
+    private func fillBackgrounds(_ paints: [Paint], of viewport: Viewport, bottom: CGFloat, in context: CGContext) {
+        context.setFillColor(viewport.background.cgColor)
+        context.fill(CGRect(x: 0, y: bottom, width: CGFloat(paints.count) * metrics.width, height: metrics.height))
+        var start = 0
+        while start < paints.count {
+            let color = paints[start].background
+            var end = start + 1
+            while end < paints.count, paints[end].background == color {
+                end += 1
+            }
+            if color != viewport.background {
+                context.setFillColor(color.cgColor)
+                context.fill(
+                    CGRect(
+                        x: CGFloat(start) * metrics.width, y: bottom, width: CGFloat(end - start) * metrics.width,
+                        height: metrics.height))
+            }
+            start = end
+        }
+    }
+}

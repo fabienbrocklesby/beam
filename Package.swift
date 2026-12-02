@@ -37,6 +37,15 @@ let package = Package(
             swiftSettings: strict,
             linkerSettings: [.linkedLibrary("c++")]
         ),
+        // A terminal's viewport drawn with CoreText into any CGContext: the
+        // phone's terminal. Apart from BeamTerminal, so beamd never loads
+        // CoreText, and built for iOS.
+        .target(
+            name: "BeamRenderer",
+            dependencies: ["BeamTerminal", "BeamProtocol"],
+            swiftSettings: strict,
+            linkerSettings: [.linkedFramework("CoreGraphics"), .linkedFramework("CoreText")]
+        ),
         // Pure Swift: models, state machines, persistence. No AppKit, no GhosttyKit.
         .target(
             name: "BeamCore",
@@ -121,6 +130,11 @@ let package = Package(
         .testTarget(
             name: "BeamTerminalTests",
             dependencies: ["BeamTerminal", "BeamProtocol"],
+            swiftSettings: strict
+        ),
+        .testTarget(
+            name: "BeamRendererTests",
+            dependencies: ["BeamRenderer", "BeamTerminal", "BeamProtocol"],
             swiftSettings: strict
         ),
         .testTarget(
