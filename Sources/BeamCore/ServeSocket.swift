@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// beam-serve's socket, beside beamd's, which Beam asks which build is
@@ -13,5 +14,22 @@ public enum ServeSocket {
     /// In `directory`, the user's private temporary folder.
     public static func path(in directory: URL) -> String {
         directory.appending(path: "beam-serve-\(protocolVersion).sock").path
+    }
+
+    /// A socket listening at `path`, as `DaemonSocket.listen(at:)` makes
+    /// one, put there only once it listens. Beam connects as soon as the file
+    /// appears, and a socket bound but not yet listening would refuse it with
+    /// nothing after to say the file is worth another look. Replaces whatever
+    /// is at `path`, such as the socket of a beam-serve that was stopped.
+    public static func listen(at path: String) throws -> Int32 {
+        let staging = path + ".new"
+        let socket = try DaemonSocket.listen(at: staging)
+        guard rename(staging, path) == 0 else {
+            let error = errno
+            close(socket)
+            unlink(staging)
+            throw DaemonSocket.Failure.system("rename", error)
+        }
+        return socket
     }
 }

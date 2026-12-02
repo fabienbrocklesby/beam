@@ -23,7 +23,7 @@ final class TestApp {
         // A socket's path has to fit in 104 bytes.
         path = FileManager.default.temporaryDirectory.appending(path: "bs-\(UUID().uuidString.prefix(8))").path
         let listener = ServeSocketListener(
-            listener: try DaemonSocket.listen(at: path), build: Self.build, server: host.server,
+            listener: try ServeSocket.listen(at: path), build: Self.build, server: host.server,
             name: DeviceName("Studio"),
             addresses: { [PairingOffer.Address(host: "127.0.0.1", port: $0)].compactMap { $0 } })
         self.listener = listener

@@ -43,7 +43,7 @@ let build: ServeBuild
 let socket: Int32
 do {
     build = try ServeBuild(executable: executable)
-    socket = try DaemonSocket.listen(at: socketPath)
+    socket = try ServeSocket.listen(at: socketPath)
 } catch {
     fail("could not listen at \(socketPath): \(error)")
 }
