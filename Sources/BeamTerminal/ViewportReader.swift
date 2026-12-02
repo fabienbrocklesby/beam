@@ -3,7 +3,9 @@ import GhosttyVt
 
 /// A terminal's render state and what was last read from it. A row the
 /// render state says is the same row, unchanged, is handed back as it was,
-/// so a read after one row's write costs one row.
+/// so a read after one row's write costs one row. On the main actor with
+/// the terminal it reads.
+@MainActor
 final class ViewportReader {
     private let state: GhosttyRenderState
     private let rowIterator: GhosttyRenderStateRowIterator
@@ -35,7 +37,7 @@ final class ViewportReader {
         self.rowCells = rowCells
     }
 
-    deinit {
+    isolated deinit {
         ghostty_render_state_row_cells_free(rowCells)
         ghostty_render_state_row_iterator_free(rowIterator)
         ghostty_render_state_free(state)
