@@ -76,6 +76,28 @@ struct TerminalRendererTests {
         #expect(isClose(bitmap.pixel(x: 0, y: height), Self.background))
     }
 
+    /// A view whose height is not whole pixels puts the grid between them,
+    /// and every edge between cells would blend into a seam.
+    @Test(arguments: [1.0, 2.0, 3.0])
+    func aGridBetweenPixelsIsDrawnOnWholePixels(scale: CGFloat) throws {
+        let viewport = try viewport(
+            "\(Self.noCursor)\u{1b}[48;2;255;0;0m \u{1b}[0m\r\n\u{1b}[48;2;10;200;10m \u{1b}[0m", columns: 2, rows: 2)
+        let renderer = TerminalRenderer(font: font, scale: scale)
+        let bitmap = try Bitmap(columns: 3, rows: 3, metrics: renderer.metrics, scale: scale)
+        bitmap.fill(Self.marker)
+        bitmap.context.translateBy(x: 0.5 / scale, y: 0.5 / scale)
+        renderer.draw(viewport, in: bitmap.context)
+        let x = Int(renderer.metrics.width * scale / 2)
+        let down = (0..<bitmap.context.height).map { bitmap.pixel(x: x, y: $0) }
+        let y = bitmap.context.height - Int(renderer.metrics.height * scale * 1.5)
+        let across = (0..<bitmap.context.width).map { bitmap.pixel(x: $0, y: y) }
+        for color in down + across {
+            #expect(
+                [Self.red, Self.green, Self.background, Self.marker].contains { isClose(color, $0) },
+                "\(String(describing: color))")
+        }
+    }
+
     @Test func inverseSwapsACellsColours() throws {
         let bitmap = try drawn(
             viewport("\u{1b}[7m \u{1b}[38;2;255;0;0;48;2;10;200;10m \u{1b}[0m\u{1b}[7m\(Self.block)"))

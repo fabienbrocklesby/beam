@@ -109,6 +109,12 @@ public final class TerminalRenderer {
     public func draw(_ viewport: Viewport, in context: CGContext, onlyChangedRows: Bool = false) {
         let rows = onlyChangedRows ? changedRows(in: viewport) : IndexSet(integersIn: viewport.rows.indices)
         context.saveGState()
+        // Cells are whole pixels from the grid's origin, so the origin goes on
+        // the nearest pixel: a view whose height is not whole pixels puts it
+        // between two, and every edge between cells would blend into a seam.
+        let origin = context.convertToDeviceSpace(CGPoint.zero)
+        let pixel = context.convertToUserSpace(CGPoint(x: origin.x.rounded(), y: origin.y.rounded()))
+        context.translateBy(x: pixel.x, y: pixel.y)
         // A phone never smooths glyphs; a Mac's bitmap would, and look bolder.
         context.setShouldSmoothFonts(false)
         for row in rows {
