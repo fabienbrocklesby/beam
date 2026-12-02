@@ -346,6 +346,23 @@ struct TerminalRendererTests {
         #expect(renderer.changedRows(in: blank(cursor: cursor(row: 1, shape: .bar))) == [1])
     }
 
+    // Ghostty marks no row when only these change (OSC 10, 11 and 12).
+    @Test func newDefaultColoursDrawEveryRowAndANewCursorColourItsRow() throws {
+        let terminal = try terminal("\u{1b}[2;3H", rows: 4)
+        let renderer = TerminalRenderer(font: font, scale: 1)
+        _ = try drawn(try #require(terminal.readViewport()), scale: 1, by: renderer)
+        feed(terminal, "\u{1b}]12;rgb:ff/00/00\u{07}")
+        let cursorColour = try #require(terminal.readViewport())
+        #expect(renderer.changedRows(in: cursorColour) == [1])
+        _ = try drawn(cursorColour, scale: 1, by: renderer)
+        feed(terminal, "\u{1b}]11;rgb:ff/ff/ff\u{07}")
+        let background = try #require(terminal.readViewport())
+        #expect(renderer.changedRows(in: background) == [0, 1, 2, 3])
+        _ = try drawn(background, scale: 1, by: renderer)
+        terminal.setColors(foreground: Self.red, background: Self.background)
+        #expect(renderer.changedRows(in: try #require(terminal.readViewport())) == [0, 1, 2, 3])
+    }
+
     @Test func aViewportOfAnotherHeightDrawsEveryRow() throws {
         #expect(try renderer(after: blank()).changedRows(in: blank(rows: 2)) == [0, 1])
     }

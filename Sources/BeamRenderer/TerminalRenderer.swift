@@ -20,6 +20,15 @@ public final class TerminalRenderer {
         var background: TerminalColors.Color
     }
 
+    /// What the last draw left in the pixels, beyond its rows' cells.
+    private struct Drawn {
+        var rows: Int
+        var foreground: TerminalColors.Color
+        var background: TerminalColors.Color
+        var cursorColor: TerminalColors.Color?
+        var cursor: Viewport.Cursor?
+    }
+
     public let metrics: CellMetrics
     /// The selection's colours. Nil draws it as Ghostty does without a theme:
     /// the viewport's background on its foreground.
@@ -29,9 +38,8 @@ public final class TerminalRenderer {
     let scale: CGFloat
     /// Regular, bold, italic and bold italic, as `face(for:)` counts them.
     let faces: [CTFont]
-    /// How many rows the last draw drew from, and where its cursor was. Nil
-    /// before the first.
-    private var drawn: (rows: Int, cursor: Viewport.Cursor?)?
+    /// Nil before the first draw, and after anything that redraws every row.
+    private var drawn: Drawn?
 
     /// `font` is any monospaced font. `scale` is the context's pixels to a
     /// point, which the cells are rounded to.
@@ -46,15 +54,17 @@ public final class TerminalRenderer {
     }
 
     /// The rows a draw of only what changed draws: those the viewport says
-    /// changed, and those the cursor left or reached since the last draw,
-    /// which no row's change covers. Every row before the first draw, and
-    /// when the viewport's height changed.
+    /// changed, and those the cursor left or reached or recoloured since the
+    /// last draw, which no row's change covers. Every row before the first
+    /// draw, and when the viewport's height or default colours changed.
     public func changedRows(in viewport: Viewport) -> IndexSet {
-        guard let drawn, drawn.rows == viewport.rows.count else {
+        guard let drawn, drawn.rows == viewport.rows.count, drawn.foreground == viewport.foreground,
+            drawn.background == viewport.background
+        else {
             return IndexSet(integersIn: viewport.rows.indices)
         }
         var rows = IndexSet(viewport.rows.indices.filter { viewport.rows[$0].isChanged })
-        if viewport.cursor != drawn.cursor {
+        if viewport.cursor != drawn.cursor || viewport.cursorColor != drawn.cursorColor {
             for cursor in [drawn.cursor, viewport.cursor].compactMap(\.self)
             where viewport.rows.indices.contains(cursor.row) {
                 rows.insert(cursor.row)
@@ -75,7 +85,9 @@ public final class TerminalRenderer {
             draw(row: row, of: viewport, in: context)
         }
         context.restoreGState()
-        drawn = (viewport.rows.count, viewport.cursor)
+        drawn = Drawn(
+            rows: viewport.rows.count, foreground: viewport.foreground, background: viewport.background,
+            cursorColor: viewport.cursorColor, cursor: viewport.cursor)
     }
 
     private func draw(row index: Int, of viewport: Viewport, in context: CGContext) {
