@@ -73,12 +73,14 @@ its Retina display.
 | App bundle | 29MB | 32MB |
 | Memory, one window with an idle shell | 73MB | 80MB |
 | Memory, a shell and four Claude Code panes | 113MB | 200MB |
+| Memory, `beam-serve` while Remote Access is on | 5MB | 10MB |
 | Cold launch to first prompt | 268ms median | 400ms |
 
 Memory is the physical footprint, the figure Activity Monitor shows, of the app
 and `beamd`, plus one `beam-attach` per pane in the four-pane reading. The
 agents' own processes are not counted, since they cost the same in any
-terminal.
+terminal. `beam-serve` runs only while Remote Access is on, and is measured
+idle with no device connected.
 
 - `make check` fails over the bundle budget.
 - `make bench` runs Beam in an empty home and fails over the idle memory budget.
@@ -88,7 +90,7 @@ terminal.
   a zsh that reads no dotfiles. Your own shell config adds its startup time on
   top, in any terminal (`time zsh -lic exit` shows how much). The first launch
   after installing takes longer while macOS checks the new app.
-- The four-pane reading is taken by hand.
+- The four-pane and `beam-serve` readings are taken by hand.
 
 ## Install
 
