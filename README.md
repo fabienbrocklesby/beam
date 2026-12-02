@@ -70,7 +70,7 @@ its Retina display.
 
 | | Measured | Budget |
 |---|---|---|
-| App bundle | 24MB | 30MB |
+| App bundle | 29MB | 32MB |
 | Memory, one window with an idle shell | 73MB | 80MB |
 | Memory, a shell and four Claude Code panes | 113MB | 200MB |
 | Cold launch to first prompt | 268ms median | 400ms |

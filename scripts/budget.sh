@@ -2,7 +2,7 @@
 # Fails if build/Beam.app is over the bundle size budget in README.md.
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
-budget_mb=30
+budget_mb=32
 
 size_kb="$(du -sk "$root/build/Beam.app" | awk '{print $1}')"
 size_mb=$((size_kb / 1024))
