@@ -4,14 +4,14 @@ import CoreGraphics
 import CoreText
 import Testing
 
-/// The edges of a cell a box drawing line reaches.
-private enum Edge {
-    case top, right, bottom, left
-}
-
 /// Box lines, blocks, shades and the Powerline arrows the renderer draws
 /// itself: whole pixels, so neighbouring cells meet with no gap.
 extension TerminalRendererTests {
+    /// The edges of a cell a box drawing line reaches.
+    private enum Edge {
+        case top, right, bottom, left
+    }
+
     /// A cell's size and the light line's thickness in whole pixels.
     private struct Pixels {
         var width: Int

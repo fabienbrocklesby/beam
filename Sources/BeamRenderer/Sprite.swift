@@ -99,9 +99,7 @@ struct Sprite {
         [true, true, false, true], [false, true, false, false], [false, true, true, false],
         [false, true, true, true],
     ]
-}
 
-extension Sprite {
     /// A cell and its light line's thickness in whole pixels, which the
     /// shapes are built on, y down from the top left.
     private struct Cell {
