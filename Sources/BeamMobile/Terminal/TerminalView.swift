@@ -18,6 +18,8 @@ final class TerminalView: UIView {
     let terminal: Terminal
     /// Told the grid that fits each time the view's bounds give a new one.
     var onResize: ((WindowSize) -> Void)?
+    /// Told what is typed, as the bytes a terminal is sent.
+    var onInput: (([UInt8]) -> Void)?
 
     private let font: TerminalFont
     /// Made at the screen's scale once the view is on one.
@@ -41,6 +43,7 @@ final class TerminalView: UIView {
             (view: TerminalView, _: UITraitCollection) in
             view.setNeedsLayout()
         }
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(showKeyboard)))
         // A program's hold on the screen (synchronized output) that begins
         // before the terminal's first read is read live, so read at once.
         read()
@@ -48,6 +51,12 @@ final class TerminalView: UIView {
 
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    @objc private func showKeyboard() {
+        becomeFirstResponder()
     }
 
     /// Shows a program's output.

@@ -66,6 +66,7 @@ final class TerminalViewController: UIViewController {
             terminalView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
         ])
         terminalView.onResize = { [weak self] size in self?.fit(size) }
+        terminalView.onInput = { [weak self] input in self?.connection.type(input) }
         connection.onView = { [weak self] event in self?.heard(event) }
         self.terminalView = terminalView
     }
