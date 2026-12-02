@@ -1,7 +1,6 @@
 import BeamProtocol
 import BeamRenderer
 import CoreGraphics
-import CoreText
 import Testing
 
 /// Box lines, blocks, shades and the Powerline arrows the renderer draws
@@ -71,14 +70,26 @@ extension TerminalRendererTests {
 
     // MARK: Lines
 
-    @Test(arguments: [1.0, 2.0, 3.0])
-    func aRunOfLightLinesMeetsWithNoGap(scale: CGFloat) throws {
-        let bitmap = try drawn(viewport("\(Self.noCursor)\u{2500}\u{2500}\u{2500}\u{2500}", columns: 4), scale: scale)
+    /// The pixels a straight line covers across its width, from its first: a
+    /// light line's thickness, a heavy line's twice that, a double line's two
+    /// light lines a light line apart.
+    private func profile(of line: String, thickness: Int) -> [Int] {
+        switch line {
+        case "\u{2501}", "\u{2503}": Array(0..<2 * thickness)
+        case "\u{2550}", "\u{2551}": Array(0..<thickness) + Array(2 * thickness..<3 * thickness)
+        default: Array(0..<thickness)
+        }
+    }
+
+    @Test(arguments: [1.0, 2.0, 3.0], ["\u{2500}", "\u{2501}", "\u{2550}"])
+    func aRunOfLinesMeetsWithNoGap(scale: CGFloat, line: String) throws {
+        let bitmap = try drawn(viewport(Self.noCursor + String(repeating: line, count: 4), columns: 4), scale: scale)
         let size = Pixels(bitmap)
         let band = inkRows(bitmap, row: 0, x: size.width / 2)
         let top = try #require(band.first)
-        #expect(band == Array(top..<top + size.line))
-        #expect(abs(2 * top + size.line - size.height) <= 1)
+        let bottom = try #require(band.last)
+        #expect(band.map { $0 - top } == profile(of: line, thickness: size.line))
+        #expect(abs(top + bottom + 1 - size.height) <= 1)
         let uneven = (0..<4 * size.width).filter { x in
             (0..<size.height).contains { y in
                 !isClose(bitmap.pixel(x: x, y: y), band.contains(y) ? Self.foreground : Self.background)
@@ -87,14 +98,15 @@ extension TerminalRendererTests {
         #expect(uneven.isEmpty)
     }
 
-    @Test(arguments: [1.0, 2.0, 3.0])
-    func aColumnOfLightLinesMeetsWithNoGap(scale: CGFloat) throws {
-        let bitmap = try drawn(viewport("\(Self.noCursor)\u{2502}\r\n\u{2502}\r\n\u{2502}"), scale: scale)
+    @Test(arguments: [1.0, 2.0, 3.0], ["\u{2502}", "\u{2503}", "\u{2551}"])
+    func aColumnOfLinesMeetsWithNoGap(scale: CGFloat, line: String) throws {
+        let bitmap = try drawn(viewport("\(Self.noCursor)\(line)\r\n\(line)\r\n\(line)"), scale: scale)
         let size = Pixels(bitmap)
         let band = inkColumns(bitmap, column: 0, y: size.height / 2)
         let left = try #require(band.first)
-        #expect(band == Array(left..<left + size.line))
-        #expect(abs(2 * left + size.line - size.width) <= 1)
+        let right = try #require(band.last)
+        #expect(band.map { $0 - left } == profile(of: line, thickness: size.line))
+        #expect(abs(left + right + 1 - size.width) <= 1)
         let uneven = (0..<3 * size.height).filter { y in
             (0..<size.width).contains { x in
                 !isClose(bitmap.pixel(x: x, y: y), band.contains(x) ? Self.foreground : Self.background)
@@ -103,69 +115,161 @@ extension TerminalRendererTests {
         #expect(uneven.isEmpty)
     }
 
+    /// Boxes as programs draw them, and the style of line each character
+    /// takes to its top, right, bottom and left edges: "." none, "l" light,
+    /// "h" heavy, "d" double.
+    private static let boxes: [(lines: [String], edges: [Character: String])] = [
+        (
+            [
+                "\u{256D}\u{2500}\u{2500}\u{252C}\u{2500}\u{2500}\u{256E}", "\u{2502}  \u{2502}  \u{2502}",
+                "\u{251C}\u{2500}\u{2500}\u{253C}\u{2500}\u{2500}\u{2524}",
+                "\u{2570}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{256F}",
+            ],
+            [
+                "\u{256D}": ".ll.", "\u{256E}": "..ll", "\u{2570}": "ll..", "\u{256F}": "l..l", "\u{2500}": ".l.l",
+                "\u{2502}": "l.l.", "\u{252C}": ".lll", "\u{2534}": "ll.l", "\u{251C}": "lll.", "\u{2524}": "l.ll",
+                "\u{253C}": "llll", " ": "....",
+            ]
+        ),
+        // A table with a heavy head, the default of Python's Rich.
+        (
+            [
+                "\u{250F}\u{2501}\u{2501}\u{2533}\u{2501}\u{2501}\u{2513}", "\u{2503}  \u{2503}  \u{2503}",
+                "\u{2521}\u{2501}\u{2501}\u{2547}\u{2501}\u{2501}\u{2529}", "\u{2502}  \u{2502}  \u{2502}",
+                "\u{2514}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{2518}",
+            ],
+            [
+                "\u{250F}": ".hh.", "\u{2501}": ".h.h", "\u{2533}": ".hhh", "\u{2513}": "..hh", "\u{2503}": "h.h.",
+                "\u{2521}": "hhl.", "\u{2547}": "hhlh", "\u{2529}": "h.lh", "\u{2502}": "l.l.", "\u{2514}": "ll..",
+                "\u{2500}": ".l.l", "\u{2534}": "ll.l", "\u{2518}": "l..l", " ": "....",
+            ]
+        ),
+        (
+            [
+                "\u{2554}\u{2550}\u{2550}\u{2566}\u{2550}\u{2550}\u{2557}", "\u{2551}  \u{2551}  \u{2551}",
+                "\u{255F}\u{2500}\u{2500}\u{256B}\u{2500}\u{2500}\u{2562}", "\u{2551}  \u{2551}  \u{2551}",
+                "\u{255A}\u{2550}\u{2550}\u{2569}\u{2550}\u{2550}\u{255D}",
+            ],
+            [
+                "\u{2554}": ".dd.", "\u{2550}": ".d.d", "\u{2566}": ".ddd", "\u{2557}": "..dd", "\u{2551}": "d.d.",
+                "\u{255F}": "dld.", "\u{2500}": ".l.l", "\u{256B}": "dldl", "\u{2562}": "d.dl", "\u{255A}": "dd..",
+                "\u{2569}": "dd.d", "\u{255D}": "d..d", " ": "....",
+            ]
+        ),
+    ]
+
     /// Every cell of a box reaches exactly the edges its lines go to, at the
-    /// same pixels as the straight lines beside it, and no other edge.
-    @Test(arguments: [1.0, 2.0, 3.0])
-    func aBoxsCornersAndJoinsMeetItsLines(scale: CGFloat) throws {
-        let lines = [
-            "\u{256D}\u{2500}\u{2500}\u{252C}\u{2500}\u{2500}\u{256E}",
-            "\u{2502}  \u{2502}  \u{2502}",
-            "\u{251C}\u{2500}\u{2500}\u{253C}\u{2500}\u{2500}\u{2524}",
-            "\u{2570}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{256F}",
-        ]
-        let edges: [Character: Set<Edge>] = [
-            "\u{256D}": [.right, .bottom], "\u{256E}": [.left, .bottom], "\u{2570}": [.top, .right],
-            "\u{256F}": [.top, .left], "\u{2500}": [.left, .right], "\u{2502}": [.top, .bottom],
-            "\u{252C}": [.left, .right, .bottom], "\u{2534}": [.left, .right, .top],
-            "\u{251C}": [.top, .bottom, .right], "\u{2524}": [.top, .bottom, .left],
-            "\u{253C}": [.top, .right, .bottom, .left], " ": [],
-        ]
+    /// same pixels as a straight line of the same style, and no other edge.
+    /// Each box is also written as a PNG to read by eye.
+    @Test(arguments: [1.0, 2.0, 3.0], 0..<3)
+    func aBoxsCornersAndJoinsMeetItsLines(scale: CGFloat, box index: Int) throws {
+        let straight = try drawn(
+            viewport("\(Self.noCursor)\u{2500}\u{2501}\u{2550}\r\n\u{2502}\u{2503}\u{2551}", columns: 3, rows: 2),
+            scale: scale)
+        let size = Pixels(straight)
+        var across: [Character: [Int]] = [".": []]
+        var down: [Character: [Int]] = [".": []]
+        for (column, style) in Array("lhd").enumerated() {
+            across[style] = inkRows(straight, row: 0, x: column * size.width + size.width / 2)
+            down[style] = inkColumns(straight, column: column, y: size.height + size.height / 2)
+        }
+        let box = Self.boxes[index]
         let bitmap = try drawn(
-            viewport(Self.noCursor + lines.joined(separator: "\r\n"), columns: 7, rows: 4), scale: scale)
-        let size = Pixels(bitmap)
-        let across = inkRows(bitmap, row: 0, x: size.width + size.width / 2)
-        let down = inkColumns(bitmap, column: 0, y: size.height + size.height / 2)
-        #expect(across.count == size.line)
-        #expect(down.count == size.line)
+            viewport(Self.noCursor + box.lines.joined(separator: "\r\n"), columns: 7, rows: box.lines.count),
+            scale: scale)
+        try bitmap.writePNG(named: "box-\(index)-\(Int(scale))x")
         var misses: [String] = []
-        for (row, line) in lines.enumerated() {
+        for (row, line) in box.lines.enumerated() {
             for (column, character) in line.enumerated() {
-                let reaches = try #require(edges[character])
-                let found: [(Edge, [Int], [Int])] = [
-                    (.left, inkRows(bitmap, row: row, x: column * size.width), across),
-                    (.right, inkRows(bitmap, row: row, x: (column + 1) * size.width - 1), across),
-                    (.top, inkColumns(bitmap, column: column, y: row * size.height), down),
-                    (.bottom, inkColumns(bitmap, column: column, y: (row + 1) * size.height - 1), down),
+                let styles = Array(try #require(box.edges[character]))
+                let found: [(String, [Int], [Int]?)] = [
+                    ("top", inkColumns(bitmap, column: column, y: row * size.height), down[styles[0]]),
+                    ("right", inkRows(bitmap, row: row, x: (column + 1) * size.width - 1), across[styles[1]]),
+                    ("bottom", inkColumns(bitmap, column: column, y: (row + 1) * size.height - 1), down[styles[2]]),
+                    ("left", inkRows(bitmap, row: row, x: column * size.width), across[styles[3]]),
                 ]
-                for (edge, ink, line) in found where ink != (reaches.contains(edge) ? line : []) {
-                    misses.append("\(character) \(edge) at \(column),\(row)")
+                for (edge, ink, expected) in found where ink != expected {
+                    misses.append("\(character) \(edge) at \(column),\(row): \(ink)")
                 }
             }
         }
         #expect(misses.isEmpty)
     }
 
-    /// Menlo's heavy, double and mixed lines join as they are, so they stay
-    /// the font's glyphs.
-    @Test func heavyAndDoubleLinesAreTheFonts() throws {
-        let text = "\u{2501}\u{2503}\u{2550}\u{2551}\u{250F}\u{2554}\u{250D}"
-        let bitmap = try drawn(viewport(Self.noCursor + text, columns: 7, rows: 1))
-        let expected = try Bitmap(columns: 7, rows: 1, metrics: bitmap.metrics, scale: bitmap.scale)
-        expected.fill(Self.background)
-        var characters = Array(text.utf16)
-        var glyphs = [CGGlyph](repeating: 0, count: characters.count)
-        try #require(CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count))
-        let positions = glyphs.indices.map {
-            CGPoint(x: CGFloat($0) * bitmap.metrics.width, y: bitmap.metrics.baseline)
+    /// Where ink runs along a cell's first inked pixel row, or down its first
+    /// inked pixel column.
+    private func dashes(_ bitmap: Bitmap, column: Int, row: Int, isVertical: Bool) -> Int {
+        let size = Pixels(bitmap)
+        let along = isVertical ? size.height : size.width
+        let lines = (0..<(isVertical ? size.width : size.height)).filter { line in
+            (0..<along).contains { isInk(pixel(bitmap, column: column, row: row, along: $0, line: line, isVertical)) }
         }
-        expected.context.setShouldSmoothFonts(false)
-        expected.context.setFillColor(
-            CGColor(
-                srgbRed: CGFloat(Self.foreground.red) / 255, green: CGFloat(Self.foreground.green) / 255,
-                blue: CGFloat(Self.foreground.blue) / 255, alpha: 1))
-        CTFontDrawGlyphs(font, glyphs, positions, glyphs.count, expected.context)
-        let differing = zip(bitmap.pixels, expected.pixels).filter { $0 != $1 }
-        #expect(differing.isEmpty)
+        guard let line = lines.first else { return 0 }
+        let ink = (0..<along).map { isInk(pixel(bitmap, column: column, row: row, along: $0, line: line, isVertical)) }
+        return zip([false] + ink, ink).filter { !$0 && $1 }.count
+    }
+
+    private func pixel(
+        _ bitmap: Bitmap, column: Int, row: Int, along: Int, line: Int, _ isVertical: Bool
+    ) -> Color? {
+        let size = Pixels(bitmap)
+        return bitmap.pixel(
+            x: column * size.width + (isVertical ? line : along), y: row * size.height + (isVertical ? along : line))
+    }
+
+    /// Dashed lines have their number of dashes and repeat exactly from cell
+    /// to cell, so a run keeps one rhythm.
+    @Test(arguments: [1.0, 2.0, 3.0], [false, true])
+    func dashedLinesRepeatFromCellToCell(scale: CGFloat, isVertical: Bool) throws {
+        let lines =
+            isVertical
+            ? [("\u{2506}", 3), ("\u{2507}", 3), ("\u{250A}", 4), ("\u{250B}", 4), ("\u{254E}", 2), ("\u{254F}", 2)]
+            : [("\u{2504}", 3), ("\u{2505}", 3), ("\u{2508}", 4), ("\u{2509}", 4), ("\u{254C}", 2), ("\u{254D}", 2)]
+        // Across: a row of three of each. Down: a column of three of each.
+        let output =
+            isVertical
+            ? Array(repeating: lines.map(\.0).joined(), count: 3).joined(separator: "\r\n")
+            : lines.map { String(repeating: $0.0, count: 3) }.joined(separator: "\r\n")
+        let bitmap = try drawn(
+            viewport(Self.noCursor + output, columns: isVertical ? 6 : 3, rows: isVertical ? 3 : 6), scale: scale)
+        let size = Pixels(bitmap)
+        var wrong: [String] = []
+        for (index, (line, count)) in lines.enumerated() {
+            let first = isVertical ? (column: index, row: 0) : (column: 0, row: index)
+            if dashes(bitmap, column: first.column, row: first.row, isVertical: isVertical) != count {
+                wrong.append("\(line) has not \(count) dashes")
+            }
+            for step in 1..<3 {
+                let next = isVertical ? (column: index, row: step) : (column: step, row: index)
+                let differs = (0..<size.height).contains { y in
+                    (0..<size.width).contains { x in
+                        bitmap.pixel(x: first.column * size.width + x, y: first.row * size.height + y)
+                            != bitmap.pixel(x: next.column * size.width + x, y: next.row * size.height + y)
+                    }
+                }
+                if differs {
+                    wrong.append("\(line) differs in its cell \(step)")
+                }
+            }
+        }
+        #expect(wrong.isEmpty)
+    }
+
+    /// Diagonals run corner to corner, so a run of them meets.
+    @Test(arguments: [1.0, 2.0, 3.0])
+    func diagonalsRunCornerToCorner(scale: CGFloat) throws {
+        let bitmap = try drawn(viewport("\(Self.noCursor)\u{2572} \u{2571} \u{2573}"), scale: scale)
+        let size = Pixels(bitmap)
+        let corners = [(0, 0), (size.width - 1, 0), (0, size.height - 1), (size.width - 1, size.height - 1)]
+        // Top left, top right, bottom left, bottom right.
+        for (column, touches) in [
+            (0, [true, false, false, true]), (2, [false, true, true, false]), (4, [true, true, true, true]),
+        ] {
+            let found = corners.map { x, y in
+                !isClose(bitmap.pixel(x: column * size.width + x, y: y), Self.background, within: 8)
+            }
+            #expect(found == touches, "column \(column)")
+        }
     }
 
     // MARK: Blocks
