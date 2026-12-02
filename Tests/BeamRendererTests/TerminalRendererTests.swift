@@ -416,12 +416,13 @@ struct TerminalRendererTests {
                 + "\u{2580}\u{2584}\u{258C}\u{2590} \u{259A}\u{259E}\u{2599}\u{259F} \u{2190}\u{2192} \u{2713}\u{2717}",
             "\u{2570}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{256F} \u{2501}\u{2503}\u{2550}\u{2551} "
                 + "\u{1b}[48;2;63;99;139m background run \u{1b}[0m",
-            "\u{1b}[37;44m main \u{1b}[34;49m\u{E0B0}\u{1b}[0m \u{E0B1} \u{E0B3} \u{1b}[34m\u{E0B2}\u{1b}[37;44m 12:00 \u{1b}[0m",
+            "\u{1b}[37;44m main \u{1b}[34;49m\u{E0B0}\u{1b}[0m \u{E0B1} \u{E0B3} "
+                + "\u{1b}[34m\u{E0B2}\u{1b}[37;44m 12:00 \u{1b}[0m",
             "\u{1b}[38;5;208m256 orange\u{1b}[0m \u{1b}[38;2;120;200;255mtruecolor\u{1b}[0m",
             "$ selected words here",
         ]
         feed(terminal, lines.joined(separator: "\r\n") + "\r\n$ ")
-        terminal.select(from: (column: 2, row: 8), to: (column: 15, row: 8))
+        terminal.select(from: (column: 2, row: 9), to: (column: 15, row: 9))
         let viewport = try #require(terminal.readViewport())
         let bitmap = try drawn(viewport)
         try bitmap.writePNG(named: "sample-\(name)")
