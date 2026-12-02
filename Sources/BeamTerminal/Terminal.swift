@@ -30,7 +30,8 @@ public final class Terminal {
 
     private let terminal: GhosttyTerminal
     private let scrollbackBytes: Int
-    /// What the terminal tells a program that asks how big it is.
+    /// What the terminal tells a program that asks how big it is, within
+    /// `WindowSize`'s bound.
     public private(set) var size: WindowSize
     /// The terminal's answers to queries (device attributes, cursor
     /// position, size, colours) and the size reports a program asked for
@@ -44,8 +45,10 @@ public final class Terminal {
     public var onFolderReport: (() -> Void)?
 
     /// A terminal that keeps at most `scrollbackBytes` of rows above its
-    /// screen.
+    /// screen. A size past `WindowSize`'s bound is bounded: the terminal
+    /// keeps every cell, and a size can come from anyone.
     public convenience init(size: WindowSize, scrollbackBytes: Int) throws {
+        let size = size.bounded
         var terminal: GhosttyTerminal?
         guard ghostty_terminal_new(nil, &terminal, max(size.columns, 1), max(size.rows, 1)) == GHOSTTY_SUCCESS,
             let terminal
@@ -137,6 +140,7 @@ public final class Terminal {
     }
 
     public func resize(_ size: WindowSize) {
+        let size = size.bounded
         self.size = size
         let columns = max(size.columns, 1)
         let rows = max(size.rows, 1)

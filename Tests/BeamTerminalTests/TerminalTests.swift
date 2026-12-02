@@ -189,6 +189,19 @@ struct TerminalTests {
         #expect(copy.continuation == original.continuation)
     }
 
+    // MARK: Size
+
+    // A terminal keeps eight bytes a cell, and the size can come from a
+    // stranger: past the bound it would cost gigabytes.
+    @Test func aSizePastTheBoundIsBounded() throws {
+        let huge = WindowSize(columns: 65535, rows: 65535, width: 65535, height: 65535)
+        let terminal = try Terminal(size: huge, scrollbackBytes: 0)
+        #expect(answer(to: "\u{1b}[18t", from: terminal) == "\u{1b}[8;1000;2000t")
+        terminal.resize(size)
+        terminal.resize(huge)
+        #expect(answer(to: "\u{1b}[18t", from: terminal) == "\u{1b}[8;1000;2000t")
+    }
+
     // MARK: Formatting
 
     // Plain text joins a line that wrapped, so it reads as the program wrote
