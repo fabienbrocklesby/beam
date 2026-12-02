@@ -43,11 +43,16 @@ final class ViewportReader {
         ghostty_render_state_free(state)
     }
 
-    /// What `terminal` shows now. Marks it all seen, so the next read's rows
+    /// Takes what `terminal` shows now into the render state, for the reads
+    /// after it. False when it cannot.
+    func capture(_ terminal: GhosttyTerminal) -> Bool {
+        ghostty_render_state_update(state, terminal) == GHOSTTY_SUCCESS
+    }
+
+    /// What the last capture took. Marks it all seen, so the next read's rows
     /// say what changed since this one. Nil when render state cannot be read,
     /// which leaves it marked for the next read.
-    func read(_ terminal: GhosttyTerminal) -> Viewport? {
-        guard ghostty_render_state_update(state, terminal) == GHOSTTY_SUCCESS else { return nil }
+    func read() -> Viewport? {
         var colors = GhosttyRenderStateColors()
         colors.size = MemoryLayout<GhosttyRenderStateColors>.size
         var dirty = GHOSTTY_RENDER_STATE_DIRTY_FULL

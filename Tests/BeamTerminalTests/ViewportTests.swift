@@ -353,4 +353,52 @@ struct ViewportTests {
         terminal.setColors(foreground: Color(red: 1, green: 1, blue: 1), background: Color(red: 9, green: 9, blue: 9))
         #expect(try #require(terminal.readViewport()).rows.allSatisfy(\.isChanged))
     }
+
+    // MARK: Synchronized output
+
+    /// Row 0's text, as a read now shows it.
+    private func firstRowText(of terminal: Terminal) throws -> String {
+        try #require(terminal.readViewport()?.rows.first).cells.map(\.text).joined()
+    }
+
+    // An agent redraws inside mode 2026: it clears, then paints. A read in
+    // between would show the screen half drawn.
+    @Test func aReadDuringAHoldShowsTheFrameTheHoldBeganOn() throws {
+        let terminal = try terminal(after: "one")
+        _ = terminal.readViewport()
+        feed(terminal, "\u{1b}[?2026h\u{1b}[2J\u{1b}[Htw")
+        #expect(try firstRowText(of: terminal) == "one")
+        feed(terminal, "o\u{1b}[?2026l")
+        #expect(try firstRowText(of: terminal) == "two")
+    }
+
+    // A hold that ends and another that begins between two reads: what
+    // shows is the frame finished in between, not the next one's start.
+    @Test func aReadShowsTheFrameFinishedBetweenTwoHolds() throws {
+        let terminal = try terminal(after: "one")
+        _ = terminal.readViewport()
+        feed(terminal, "\u{1b}[?2026h\u{1b}[2J\u{1b}[Htwo\u{1b}[?2026l\u{1b}[?2026h\u{1b}[2J\u{1b}[Hth")
+        #expect(try firstRowText(of: terminal) == "two")
+    }
+
+    @Test func aReadDuringAHoldChangesNoRow() throws {
+        let terminal = try terminal(after: "one")
+        _ = terminal.readViewport()
+        feed(terminal, "\u{1b}[?2026h\u{1b}[2J\u{1b}[Htwo")
+        #expect(try #require(terminal.readViewport()).rows.allSatisfy { !$0.isChanged })
+    }
+
+    // A program that never ends its hold would freeze the screen.
+    @Test func aHoldPastItsLimitIsEndedAtTheNextRead() throws {
+        let terminal = try terminal(after: "one")
+        terminal.renderHoldLimit = .zero
+        var answers: [UInt8] = []
+        terminal.onAnswer = { answers += $0 }
+        _ = terminal.readViewport()
+        feed(terminal, "\u{1b}[?2026h\u{1b}[2J\u{1b}[Hhalf")
+        #expect(try firstRowText(of: terminal) == "half")
+        // Ended, not ignored: the program asking (DECRQM) is told it is off.
+        feed(terminal, "\u{1b}[?2026$p")
+        #expect(String(decoding: answers, as: UTF8.self) == "\u{1b}[?2026;2$y")
+    }
 }

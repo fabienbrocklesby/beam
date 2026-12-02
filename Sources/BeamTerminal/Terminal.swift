@@ -33,6 +33,12 @@ public final class Terminal {
     /// Made on the first read: beamd keeps a terminal for every session and
     /// never draws one.
     private var viewportReader: ViewportReader?
+    /// A program's hold on the screen while it draws a frame: when it began,
+    /// and whether the reader took the frame it began on.
+    private var renderHold: (start: ContinuousClock.Instant, isCaptured: Bool)?
+    /// How long a program may hold the screen before a read ends the hold,
+    /// so one that never lets go cannot freeze it.
+    var renderHoldLimit = Duration.seconds(1)
     /// What the terminal tells a program that asks how big it is, within
     /// `WindowSize`'s bound.
     public private(set) var size: WindowSize
@@ -126,6 +132,20 @@ public final class Terminal {
             }
         }
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESET, unsafeBitCast(reset, to: UnsafeRawPointer.self))
+        // Synchronized output (mode 2026) beginning or ending, from inside
+        // `write`, `resize` and a full reset. When a hold begins nothing after
+        // it has been parsed, so the screen is the frame the program wants
+        // shown until it ends.
+        let renderHeld: GhosttyTerminalRenderHoldFn = { _, owner, held in
+            guard let owner else { return }
+            MainActor.assumeIsolated {
+                let terminal = Terminal.at(owner)
+                terminal.renderHold =
+                    held ? (.now, terminal.viewportReader?.capture(terminal.terminal) == true) : nil
+            }
+        }
+        _ = ghostty_terminal_set(
+            terminal, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, unsafeBitCast(renderHeld, to: UnsafeRawPointer.self))
     }
 
     /// The terminal a callback was given as its userdata.
@@ -296,11 +316,27 @@ public final class Terminal {
     /// What the terminal shows now, as values to draw. Marks it all seen, so
     /// the next read's rows say what changed since this one. Nil when the
     /// terminal cannot make room to read into.
+    ///
+    /// While a program holds the screen to draw a frame (synchronized
+    /// output), what it showed when the hold began, so a frame is never read
+    /// half drawn. A hold past `renderHoldLimit` is ended here. A hold that
+    /// began before the first read, with nothing yet to keep its frame in,
+    /// is read as it stands.
     public func readViewport() -> Viewport? {
         if viewportReader == nil {
             viewportReader = ViewportReader()
         }
-        return viewportReader?.read(terminal)
+        guard let viewportReader else { return nil }
+        if let renderHold, ContinuousClock.now - renderHold.start >= renderHoldLimit {
+            // Setting the mode calls no callback.
+            var off = GhosttyTerminalModeConfig(mode: ghostty_mode_new(2026, false), value: false)
+            _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE, &off)
+            self.renderHold = nil
+        }
+        if renderHold?.isCaptured != true {
+            guard viewportReader.capture(terminal) else { return nil }
+        }
+        return viewportReader.read()
     }
 
     /// Selects from one cell of the viewport to another, both included, as a
