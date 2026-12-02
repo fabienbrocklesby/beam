@@ -51,6 +51,7 @@ struct ViewportTests {
         ("7", .inverse),
         ("8", .invisible),
         ("9", .strikethrough),
+        ("53", .overline),
         ("1;3;9", Cell.Style([.bold, .italic, .strikethrough])),
     ])
     func aStyleCarriesThrough(sgr: String, style: Cell.Style) throws {
@@ -68,6 +69,24 @@ struct ViewportTests {
     ])
     func eachUnderlineIsToldApart(sgr: String, underline: Cell.Underline) throws {
         #expect(try firstCell(after: "\u{1b}[\(sgr)mx").underline == underline)
+    }
+
+    // Editors mark a problem with a coloured curl under it.
+    @Test func anUnderlineKeepsItsOwnColour() throws {
+        let cell = try firstCell(after: "\u{1b}[4:3;58:2::255:0:0mx")
+        #expect(cell.underline == .curly)
+        #expect(cell.underlineColor == Color(red: 255, green: 0, blue: 0))
+    }
+
+    @Test func anUnderlineColourFromThePaletteComesAsItsValue() throws {
+        let terminal = try terminal(after: "\u{1b}[4;58;5;196mx")
+        let palette = terminal.palette
+        let cell = try #require(terminal.readViewport()?.rows.first?.cells.first)
+        #expect(cell.underlineColor == palette[196])
+    }
+
+    @Test func anUnderlineWithNoColourOfItsOwnHasNone() throws {
+        #expect(try firstCell(after: "\u{1b}[31;4mx").underlineColor == nil)
     }
 
     @Test func aResetEndsTheStyle() throws {

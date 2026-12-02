@@ -70,6 +70,7 @@ public struct Viewport: Equatable, Sendable {
             public static let inverse = Style(rawValue: 1 << 3)
             public static let invisible = Style(rawValue: 1 << 4)
             public static let strikethrough = Style(rawValue: 1 << 5)
+            public static let overline = Style(rawValue: 1 << 6)
         }
 
         /// One grapheme cluster, or empty.
@@ -78,12 +79,16 @@ public struct Viewport: Equatable, Sendable {
         /// Nil for the viewport's own colour. Palette colours come resolved.
         public var foreground: TerminalColors.Color?
         public var background: TerminalColors.Color?
+        /// No blink: Ghostty draws blinking text steady, and so does Beam.
         public var style: Style
         public var underline: Underline
+        /// Nil to underline in the text's colour.
+        public var underlineColor: TerminalColors.Color?
 
         public init(
             text: String, width: Width = .narrow, foreground: TerminalColors.Color? = nil,
-            background: TerminalColors.Color? = nil, style: Style = [], underline: Underline = .none
+            background: TerminalColors.Color? = nil, style: Style = [], underline: Underline = .none,
+            underlineColor: TerminalColors.Color? = nil
         ) {
             self.text = text
             self.width = width
@@ -91,6 +96,7 @@ public struct Viewport: Equatable, Sendable {
             self.background = background
             self.style = style
             self.underline = underline
+            self.underlineColor = underlineColor
         }
     }
 

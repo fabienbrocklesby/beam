@@ -9,6 +9,9 @@ final class ViewportReader {
     private let rowIterator: GhosttyRenderStateRowIterator
     private let rowCells: GhosttyRenderStateRowCells
     private var rows: [Viewport.Row] = []
+    /// The palette of the read under way, for the one colour render state
+    /// leaves unresolved: an underline's.
+    private var palette: [GhosttyColorRgb] = []
 
     /// Nil when libghostty-vt cannot allocate the render state.
     init?() {
@@ -50,6 +53,7 @@ final class ViewportReader {
             ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROWS, &count) == GHOSTTY_SUCCESS,
             ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &iterator) == GHOSTTY_SUCCESS
         else { return nil }
+        palette = withUnsafeBytes(of: colors.palette) { Array($0.assumingMemoryBound(to: GhosttyColorRgb.self)) }
         // A full redraw comes with new colours, a resize, or a screen
         // switched: nothing kept from the last read still holds.
         let kept = dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || rows.count != Int(count) ? [] : rows
@@ -81,6 +85,16 @@ final class ViewportReader {
 
     private func color(_ color: GhosttyColorRgb) -> TerminalColors.Color {
         TerminalColors.Color(red: color.r, green: color.g, blue: color.b)
+    }
+
+    /// A colour as a style gives it, through this read's palette.
+    private func color(_ color: GhosttyStyleColor) -> TerminalColors.Color? {
+        switch color.tag {
+        case GHOSTTY_STYLE_COLOR_RGB: self.color(color.value.rgb)
+        case GHOSTTY_STYLE_COLOR_PALETTE where Int(color.value.palette) < palette.count:
+            self.color(palette[Int(color.value.palette)])
+        default: nil
+        }
     }
 
     /// The selected columns of the iterator's row.
@@ -141,6 +155,7 @@ final class ViewportReader {
             {
                 cell.style = Self.style(style)
                 cell.underline = Self.underline(style.underline)
+                cell.underlineColor = self.color(style.underline_color)
             }
         }
         return cell
@@ -178,6 +193,7 @@ final class ViewportReader {
         if style.inverse { result.insert(.inverse) }
         if style.invisible { result.insert(.invisible) }
         if style.strikethrough { result.insert(.strikethrough) }
+        if style.overline { result.insert(.overline) }
         return result
     }
 
