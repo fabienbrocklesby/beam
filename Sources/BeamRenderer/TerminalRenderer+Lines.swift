@@ -7,8 +7,12 @@ extension TerminalRenderer {
     /// underline has its own.
     func drawLines(of row: Viewport.Row, paints: [Paint], bottom: CGFloat, in context: CGContext) {
         let thickness = metrics.lineThickness
+        // Only the cells with a line: each colour set makes a new CGColor,
+        // and setting one for every cell tripled a frame's time.
         for (column, cell) in row.cells.enumerated()
-        where cell.width != .spacer && !cell.style.contains(.invisible) {
+        where cell.width != .spacer && !cell.style.contains(.invisible)
+            && (cell.underline != .none || !cell.style.isDisjoint(with: [.strikethrough, .overline]))
+        {
             let bounds = CGRect(
                 x: CGFloat(column) * metrics.width, y: bottom, width: metrics.width * (cell.width == .wide ? 2 : 1),
                 height: metrics.height)
