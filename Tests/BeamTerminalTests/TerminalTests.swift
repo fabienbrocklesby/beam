@@ -174,6 +174,21 @@ struct TerminalTests {
         #expect(original.text.hasPrefix("full screen"))
     }
 
+    // A snapshot carries the screens, not how the terminal was set up, and a
+    // copy that is written to must go on as the original would.
+    @Test func aCopyStillClustersGraphemesAfterAFullReset() throws {
+        let copy = try #require(terminal(after: "hello").copy())
+        feed(copy, "\u{1b}c\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}")
+        #expect(copy.cursor.column == 2)
+    }
+
+    @Test func aCopyKeepsTheSequenceAWriteEndedInside() throws {
+        let original = try terminal(after: "\u{1b}]2;half a ti")
+        let copy = try #require(original.copy())
+        #expect(!original.continuation.isEmpty)
+        #expect(copy.continuation == original.continuation)
+    }
+
     // MARK: Formatting
 
     // Plain text joins a line that wrapped, so it reads as the program wrote

@@ -29,6 +29,7 @@ public final class Terminal {
     private static let continuationBytes = 1 << 20
 
     private let terminal: GhosttyTerminal
+    private let scrollbackBytes: Int
     /// What the terminal tells a program that asks how big it is.
     public private(set) var size: WindowSize
     /// The terminal's answers to queries (device attributes, cursor
@@ -49,8 +50,6 @@ public final class Terminal {
         guard ghostty_terminal_new(nil, &terminal, max(size.columns, 1), max(size.rows, 1)) == GHOSTTY_SUCCESS,
             let terminal
         else { throw Failure.create }
-        var scrollback = scrollbackBytes
-        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback)
         var continuation = Self.continuationBytes
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, &continuation)
         // Grapheme clustering (mode 2027) on, and on again after a full reset:
@@ -59,13 +58,17 @@ public final class Terminal {
         // agree on how wide an emoji is, or cursors and wrapping part ways.
         var clustering = GhosttyTerminalModeConfig(mode: ghostty_mode_new(2027, false), value: true)
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &clustering)
-        self.init(adopting: terminal, size: size)
+        self.init(adopting: terminal, size: size, scrollbackBytes: scrollbackBytes)
     }
 
-    /// Takes `terminal` over, freeing it when done, and listens to it.
-    private init(adopting terminal: GhosttyTerminal, size: WindowSize) {
+    /// Takes `terminal` over, freeing it when done, and listens to it. The
+    /// scrollback limit is set here because a snapshot does not carry it.
+    private init(adopting terminal: GhosttyTerminal, size: WindowSize, scrollbackBytes: Int) {
         self.terminal = terminal
         self.size = size
+        self.scrollbackBytes = scrollbackBytes
+        var scrollback = scrollbackBytes
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback)
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque())
         let answer: GhosttyTerminalWritePtyFn = { _, owner, bytes, count in
             guard let owner, let bytes else { return }
@@ -152,8 +155,8 @@ public final class Terminal {
     }
 
     /// A second terminal in this one's state, through a snapshot: the same
-    /// screens, modes and cursor, and none of this one's listeners. Nil when
-    /// the snapshot cannot be taken or read.
+    /// screens, modes, cursor, limits and unfinished sequence, and none of
+    /// this one's listeners. Nil when the snapshot cannot be taken or read.
     public func copy() -> Terminal? {
         var bytes: UnsafeMutablePointer<UInt8>?
         var count = 0
@@ -164,9 +167,15 @@ public final class Terminal {
         var decoder: GhosttySnapshotDecoder?
         guard ghostty_snapshot_decoder_new_buf(nil, &decoder, bytes, count) == GHOSTTY_SUCCESS else { return nil }
         defer { ghostty_snapshot_decoder_free(decoder) }
+        // Without these the copy's parser is still inside the sequence, but
+        // `continuation` cannot hand it back.
+        var continuation = Self.continuationBytes
+        _ = ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_MAX_CONTINUATION_BYTES, &continuation)
+        var retain = true
+        _ = ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_RETAIN_CONTINUATION, &retain)
         var copy: GhosttyTerminal?
         guard ghostty_snapshot_decoder_decode(decoder, &copy) == GHOSTTY_SUCCESS, let copy else { return nil }
-        return Terminal(adopting: copy, size: size)
+        return Terminal(adopting: copy, size: size, scrollbackBytes: scrollbackBytes)
     }
 
     /// The active screen and its scrollback as plain text, a line that
