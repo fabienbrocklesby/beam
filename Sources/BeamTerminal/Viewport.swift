@@ -6,7 +6,8 @@ public struct Viewport: Equatable, Sendable {
     /// The text and background colours of a cell that has none of its own.
     public var foreground: TerminalColors.Color
     public var background: TerminalColors.Color
-    /// The cursor's colour when a program set one (OSC 12).
+    /// The cursor's colour: a program's (OSC 12), or else the theme's. Nil
+    /// when neither gave one.
     public var cursorColor: TerminalColors.Color?
     /// Top to bottom, as many as the terminal has rows.
     public var rows: [Row]

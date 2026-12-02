@@ -168,6 +168,51 @@ struct ViewportTests {
         #expect(try viewport(after: "\u{1b}]12;rgb:ff/00/80\u{7}").cursorColor == Color(red: 255, green: 0, blue: 128))
     }
 
+    /// Text in each of the 16 colours a program names (SGR 30 to 37 and 90 to
+    /// 97), then one of the 256 past them.
+    private static let numberedColours =
+        (30...37).map { "\u{1b}[\($0)mx" }.joined() + (90...97).map { "\u{1b}[\($0)mx" }.joined()
+        + "\u{1b}[38;5;208mx"
+
+    @Test(arguments: [Theme.dark, Theme.light])
+    func aTerminalGivenAThemeShowsItsColours(theme: Theme) throws {
+        let builtIn = try terminal().palette
+        let terminal = try terminal()
+        terminal.setTheme(theme)
+        feed(terminal, Self.numberedColours)
+        let viewport = try #require(terminal.readViewport())
+        #expect(viewport.foreground == theme.foreground)
+        #expect(viewport.background == theme.background)
+        #expect(viewport.cursorColor == theme.cursorColor)
+        let cells = viewport.rows[0].cells
+        #expect(cells[0..<16].map(\.foreground) == theme.palette)
+        #expect(cells[16].foreground == builtIn[208])
+    }
+
+    // Ghostty marks every row when its colours change, so text already on the
+    // screen takes the new theme's colour at the next read.
+    @Test func aNewThemeRecoloursWhatIsOnTheScreen() throws {
+        let terminal = try terminal()
+        terminal.setTheme(.dark)
+        feed(terminal, "\u{1b}[93mx")
+        _ = terminal.readViewport()
+        terminal.setTheme(.light)
+        let row = try #require(terminal.readViewport()?.rows[0])
+        #expect(row.isChanged)
+        #expect(row.cells[0].foreground == Theme.light.palette[11])
+    }
+
+    @Test func coloursAProgramSetOutliveANewTheme() throws {
+        let terminal = try terminal()
+        let red = Color(red: 255, green: 0, blue: 0)
+        feed(terminal, "\u{1b}]11;rgb:ff/00/00\u{7}\u{1b}]4;1;rgb:ff/00/00\u{7}\u{1b}[31mx")
+        terminal.setTheme(.light)
+        let viewport = try #require(terminal.readViewport())
+        #expect(viewport.background == red)
+        #expect(viewport.rows[0].cells[0].foreground == red)
+        #expect(viewport.foreground == Theme.light.foreground)
+    }
+
     // MARK: Cursor
 
     @Test func theCursorIsWhereTheTextEnds() throws {

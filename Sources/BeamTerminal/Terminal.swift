@@ -161,6 +161,25 @@ public final class Terminal {
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &color)
     }
 
+    /// Shows the screen in `theme`'s colours: its text and background, its
+    /// cursor, and its 16 numbered colours (the rest of the palette stays
+    /// libghostty's), which a program is also told of when it asks. Colours a
+    /// program set itself stay over them.
+    public func setTheme(_ theme: Theme) {
+        setColors(foreground: theme.foreground, background: theme.background)
+        var cursor = GhosttyColorRgb(r: theme.cursorColor.red, g: theme.cursorColor.green, b: theme.cursorColor.blue)
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor)
+        // Only the first 16 are ever replaced, so the defaults past them are
+        // still libghostty's own.
+        var palette = [GhosttyColorRgb](repeating: GhosttyColorRgb(), count: 256)
+        guard ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, &palette) == GHOSTTY_SUCCESS
+        else { return }
+        for (index, color) in theme.palette.prefix(16).enumerated() {
+            palette[index] = GhosttyColorRgb(r: color.red, g: color.green, b: color.blue)
+        }
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, &palette)
+    }
+
     /// A second terminal in this one's state, through a snapshot: the same
     /// screens, modes, cursor, limits and unfinished sequence, and none of
     /// this one's listeners. Nil when the snapshot cannot be taken or read.
