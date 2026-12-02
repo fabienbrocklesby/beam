@@ -39,7 +39,8 @@ extension TerminalRenderer {
         case .single:
             context.fill(CGRect(x: cell.minX, y: y, width: cell.width, height: thickness))
         case .double:
-            let lower = max(cell.minY, y - thickness)
+            // A line apart, and under the baseline whatever the font says.
+            let lower = max(cell.minY, min(y - thickness, cell.minY + metrics.baseline - 3 * thickness))
             context.fill([
                 CGRect(x: cell.minX, y: lower, width: cell.width, height: thickness),
                 CGRect(x: cell.minX, y: lower + 2 * thickness, width: cell.width, height: thickness),
@@ -67,7 +68,8 @@ extension TerminalRenderer {
         case .curly:
             // A wave a cell long, so the waves of a run meet.
             let amplitude = thickness
-            let middle = max(cell.minY + amplitude + thickness / 2, y + thickness / 2)
+            let crest = amplitude + thickness / 2
+            let middle = max(cell.minY + crest, min(y + thickness / 2, cell.minY + metrics.baseline - crest))
             let half = metrics.width / 2
             let path = CGMutablePath()
             path.move(to: CGPoint(x: cell.minX, y: middle))
