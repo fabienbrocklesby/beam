@@ -188,6 +188,24 @@ struct TerminalRendererTests {
         #expect(lines == 2)
     }
 
+    // Dots that restart at each cell's edge would bunch up there.
+    @Test(arguments: [1.0, 2.0, 3.0])
+    func aDottedUnderlineKeepsOneRhythmAcrossCells(scale: CGFloat) throws {
+        let bitmap = try drawn(viewport("\(Self.noCursor)\u{1b}[4:4m      "), scale: scale)
+        let metrics = bitmap.metrics
+        let y = Int(((metrics.height - metrics.underline - metrics.lineThickness / 2) * scale).rounded(.down))
+        let thickness = Int((metrics.lineThickness * scale).rounded())
+        var starts: [Int] = []
+        var wasInked = false
+        for x in 0..<Int((6 * metrics.width * scale).rounded()) {
+            let isInked = !isClose(bitmap.pixel(x: x, y: y), Self.background, within: 8)
+            if isInked && !wasInked { starts.append(x) }
+            wasInked = isInked
+        }
+        #expect(starts.count > 6)
+        #expect(zip(starts, starts.dropFirst()).allSatisfy { $1 - $0 == 2 * thickness })
+    }
+
     @Test func anUnderlineKeepsItsOwnColour() throws {
         let bitmap = try drawn(viewport("\u{1b}[4;58:2::255:0:0m "))
         let metrics = bitmap.metrics

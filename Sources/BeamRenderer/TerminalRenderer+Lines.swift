@@ -45,8 +45,14 @@ extension TerminalRenderer {
                 CGRect(x: cell.minX, y: lower + 2 * thickness, width: cell.width, height: thickness),
             ])
         case .dotted:
+            // Counted from the row's start, in whole pixels, so a run's dots
+            // stay even across its cells; a run's last dot may end a pixel
+            // or two past it.
+            let period = Int((2 * thickness * scale).rounded())
+            let start = Int((cell.minX * scale).rounded())
+            let first = CGFloat((start + period - 1) / period * period) / scale
             context.fill(
-                stride(from: cell.minX, to: cell.maxX, by: 2 * thickness).map {
+                stride(from: first, to: cell.maxX, by: 2 * thickness).map {
                     CGRect(x: $0, y: y, width: thickness, height: thickness)
                 })
         case .dashed:
