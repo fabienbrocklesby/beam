@@ -54,7 +54,7 @@ public final class Terminal {
     public var onFolderReport: (() -> Void)?
 
     /// A terminal that keeps at most `scrollbackBytes` of rows above its
-    /// screen. A size past `WindowSize`'s bound is bounded: the terminal
+    /// screen, and none for a negative count. A size past `WindowSize`'s bound is bounded: the terminal
     /// keeps every cell, and a size can come from anyone.
     public convenience init(size: WindowSize, scrollbackBytes: Int) throws {
         let size = size.bounded
@@ -78,8 +78,9 @@ public final class Terminal {
     private init(adopting terminal: GhosttyTerminal, size: WindowSize, scrollbackBytes: Int) {
         self.terminal = terminal
         self.size = size
-        self.scrollbackBytes = scrollbackBytes
-        var scrollback = scrollbackBytes
+        // libghostty-vt takes it unsigned, where a negative limit is none.
+        self.scrollbackBytes = max(0, scrollbackBytes)
+        var scrollback = self.scrollbackBytes
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback)
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(self).toOpaque())
         let answer: GhosttyTerminalWritePtyFn = { _, owner, bytes, count in

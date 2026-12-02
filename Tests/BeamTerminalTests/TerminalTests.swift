@@ -202,6 +202,18 @@ struct TerminalTests {
         #expect(answer(to: "\u{1b}[18t", from: terminal) == "\u{1b}[8;1000;2000t")
     }
 
+    // libghostty-vt takes the limit unsigned: -1 would be no limit at all.
+    @Test func aNegativeScrollbackLimitKeepsNoMoreThanNone() throws {
+        let output = Array((0..<5000).map { "line \($0)" }.joined(separator: "\r\n").utf8)
+        let rows = try [-1, 0].map { limit in
+            let terminal = try Terminal(size: size, scrollbackBytes: limit)
+            output.withUnsafeBytes { terminal.write($0) }
+            return terminal.scrollbackRows
+        }
+        #expect(rows[0] == rows[1])
+        #expect(rows[0] < 5000 - 24)
+    }
+
     // MARK: Formatting
 
     // Plain text joins a line that wrapped, so it reads as the program wrote
