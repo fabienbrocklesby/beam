@@ -363,6 +363,15 @@ struct TerminalRendererTests {
         #expect(renderer.changedRows(in: try #require(terminal.readViewport())) == [0, 1, 2, 3])
     }
 
+    @Test func newSelectionColoursDrawEveryRow() throws {
+        let renderer = try renderer(after: blank())
+        renderer.selectionBackground = Self.green
+        #expect(renderer.changedRows(in: blank()) == [0, 1, 2, 3])
+        _ = try drawn(blank(), scale: 1, by: renderer)
+        renderer.selectionForeground = Self.red
+        #expect(renderer.changedRows(in: blank()) == [0, 1, 2, 3])
+    }
+
     @Test func aViewportOfAnotherHeightDrawsEveryRow() throws {
         #expect(try renderer(after: blank()).changedRows(in: blank(rows: 2)) == [0, 1])
     }

@@ -31,9 +31,14 @@ public final class TerminalRenderer {
 
     public let metrics: CellMetrics
     /// The selection's colours. Nil draws it as Ghostty does without a theme:
-    /// the viewport's background on its foreground.
-    public var selectionForeground: TerminalColors.Color?
-    public var selectionBackground: TerminalColors.Color?
+    /// the viewport's background on its foreground. Changing either redraws
+    /// every row.
+    public var selectionForeground: TerminalColors.Color? {
+        didSet { drawn = nil }
+    }
+    public var selectionBackground: TerminalColors.Color? {
+        didSet { drawn = nil }
+    }
 
     let scale: CGFloat
     /// Regular, bold, italic and bold italic, as `face(for:)` counts them.
