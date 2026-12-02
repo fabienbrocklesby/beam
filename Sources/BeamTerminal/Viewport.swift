@@ -10,7 +10,9 @@ public struct Viewport: Equatable, Sendable {
     public var cursorColor: TerminalColors.Color?
     /// Top to bottom, as many as the terminal has rows.
     public var rows: [Row]
-    /// Nil when a program hid the cursor, or it is scrolled out of view.
+    /// Nil when a program hid the cursor, or it is scrolled out of view. No
+    /// row's change covers it: a renderer compares it with the last read's
+    /// and redraws where it drew it.
     public var cursor: Cursor?
 
     public init(
@@ -29,9 +31,11 @@ public struct Viewport: Equatable, Sendable {
         public var cells: [Cell]
         /// The columns of this row that are selected, first to last.
         public var selection: ClosedRange<Int>?
-        /// Whether the row may look different from the last read, which a
-        /// renderer that keeps what it drew needs to draw again. The first
-        /// read after creation or a resize changes every row.
+        /// Whether the row's cells or selection may differ from the last
+        /// read, which a renderer that keeps what it drew needs to draw
+        /// again. The first read after creation or a resize changes every
+        /// row. The cursor is apart: moving it may mark the rows it left and
+        /// reached, but hiding it or changing its shape marks none.
         public var isChanged: Bool
 
         public init(cells: [Cell], selection: ClosedRange<Int>?, isChanged: Bool) {
