@@ -49,6 +49,13 @@ final class TestBeamd {
         return pane
     }
 
+    /// Ends `pane`'s session, as closing its pane would.
+    func end(_ pane: PaneID) throws {
+        let control = DaemonConnection(descriptor: try DaemonSocket.connect(to: path))
+        control.send(try DaemonFrame(.control, encoding: ControlRequest.end(pane: pane)).bytes)
+        control.closeAfterSending()
+    }
+
     /// Ends every session and waits until beamd has nothing left, so no
     /// shell outlives the test.
     func stop() async throws {
