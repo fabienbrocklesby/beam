@@ -81,6 +81,10 @@ public final class TerminalRenderer {
     /// Draws every row of `viewport`, or only `changedRows(in:)` into pixels
     /// that still hold the last draw. Each row is drawn whole, its own
     /// background first, and nothing it draws reaches another row.
+    ///
+    /// A row's change is since the terminal's last read, so drawing only the
+    /// changed rows is right when this renderer drew that read too: after a
+    /// read that was not drawn, draw every row.
     public func draw(_ viewport: Viewport, in context: CGContext, onlyChangedRows: Bool = false) {
         let rows = onlyChangedRows ? changedRows(in: viewport) : IndexSet(integersIn: viewport.rows.indices)
         context.saveGState()
