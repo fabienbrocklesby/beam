@@ -133,7 +133,8 @@ struct Sprite {
 
         /// A light line from one edge's middle to another's, curving through
         /// a quarter of the cell's middle, its ends where a straight line's
-        /// would be.
+        /// would be. The curve stops at the cell's edge where the radius
+        /// would take it past, so the path never turns back on itself.
         func arc(to edges: Edges) -> CGPath {
             let middle = CGPoint(
                 x: CGFloat(down) + CGFloat(line) / 2, y: CGFloat(across) + CGFloat(line) / 2)
@@ -143,9 +144,9 @@ struct Sprite {
             let horizontal: CGFloat = edges.contains(.left) ? -1 : 1
             let path = CGMutablePath()
             path.move(to: CGPoint(x: middle.x, y: edges.contains(.up) ? 0 : CGFloat(height)))
-            path.addLine(to: CGPoint(x: middle.x, y: middle.y + vertical * radius))
+            path.addLine(to: CGPoint(x: middle.x, y: min(max(0, middle.y + vertical * radius), CGFloat(height))))
             path.addCurve(
-                to: CGPoint(x: middle.x + horizontal * radius, y: middle.y),
+                to: CGPoint(x: min(max(0, middle.x + horizontal * radius), CGFloat(width)), y: middle.y),
                 control1: CGPoint(x: middle.x, y: middle.y + vertical * pull * radius),
                 control2: CGPoint(x: middle.x + horizontal * pull * radius, y: middle.y))
             path.addLine(to: CGPoint(x: edges.contains(.left) ? 0 : CGFloat(width), y: middle.y))
