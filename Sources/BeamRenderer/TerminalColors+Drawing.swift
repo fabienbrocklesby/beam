@@ -2,7 +2,7 @@ import BeamProtocol
 import CoreGraphics
 
 extension TerminalColors.Color {
-    var cgColor: CGColor {
+    public var cgColor: CGColor {
         CGColor(srgbRed: CGFloat(red) / 255, green: CGFloat(green) / 255, blue: CGFloat(blue) / 255, alpha: 1)
     }
 

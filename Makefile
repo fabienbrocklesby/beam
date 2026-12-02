@@ -1,4 +1,4 @@
-.PHONY: ghostty app debug run format lint test ios check bench launch dmg clean
+.PHONY: ghostty app debug run format lint test ios phone check bench launch dmg clean
 
 SWIFT_PATHS = Package.swift Sources Tests scripts
 
@@ -32,8 +32,14 @@ ios:
 	swift build --target BeamProtocol --target BeamTerminal --target BeamRenderer --triple arm64-apple-ios \
 		--sdk "$$(xcrun --sdk iphoneos --show-sdk-path)" --scratch-path .build/ios
 
+# The iPhone app (ios/Beam.xcodeproj), built for a device without signing, so
+# a commit compiles it as the phone runs it. In a build folder of its own.
+phone:
+	xcodebuild -project ios/Beam.xcodeproj -scheme Beam -configuration Release -destination 'generic/platform=iOS' \
+		-derivedDataPath build/ios -quiet CODE_SIGNING_ALLOWED=NO build
+
 # Everything a commit must pass. The pre-commit hook runs the fast half.
-check: lint test ios app
+check: lint test ios phone app
 	scripts/budget.sh
 
 bench: app

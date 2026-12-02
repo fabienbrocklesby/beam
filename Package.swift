@@ -10,6 +10,12 @@ let strict: [SwiftSetting] = [
 let package = Package(
     name: "Beam",
     platforms: [.macOS(.v14), .iOS(.v17)],
+    // What the iPhone app (ios/Beam.xcodeproj) links.
+    products: [
+        .library(name: "BeamProtocol", targets: ["BeamProtocol"]),
+        .library(name: "BeamTerminal", targets: ["BeamTerminal"]),
+        .library(name: "BeamRenderer", targets: ["BeamRenderer"]),
+    ],
     targets: [
         // Built from vendor/ghostty by scripts/build-ghostty.sh.
         .binaryTarget(

@@ -1,0 +1,210 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		BEA000000000000000000041 /* BeamProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = BEA000000000000000000031 /* BeamProtocol */; };
+		BEA000000000000000000042 /* BeamTerminal in Frameworks */ = {isa = PBXBuildFile; productRef = BEA000000000000000000032 /* BeamTerminal */; };
+		BEA000000000000000000043 /* BeamRenderer in Frameworks */ = {isa = PBXBuildFile; productRef = BEA000000000000000000033 /* BeamRenderer */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		BEA000000000000000000004 /* Beam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Beam.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BEA000000000000000000006 /* Beam.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Beam.xcconfig; sourceTree = "<group>"; };
+		BEA000000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		BEA000000000000000000005 /* BeamMobile */ = {isa = PBXFileSystemSynchronizedRootGroup; name = BeamMobile; path = ../Sources/BeamMobile; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BEA000000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BEA000000000000000000041 /* BeamProtocol in Frameworks */,
+				BEA000000000000000000042 /* BeamTerminal in Frameworks */,
+				BEA000000000000000000043 /* BeamRenderer in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		BEA000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				BEA000000000000000000005 /* BeamMobile */,
+				BEA000000000000000000006 /* Beam.xcconfig */,
+				BEA000000000000000000007 /* Info.plist */,
+				BEA000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		BEA000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BEA000000000000000000004 /* Beam.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		BEA000000000000000000010 /* Beam */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BEA000000000000000000023 /* Build configuration list for PBXNativeTarget "Beam" */;
+			buildPhases = (
+				BEA000000000000000000011 /* Sources */,
+				BEA000000000000000000012 /* Frameworks */,
+				BEA000000000000000000013 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				BEA000000000000000000005 /* BeamMobile */,
+			);
+			name = Beam;
+			packageProductDependencies = (
+				BEA000000000000000000031 /* BeamProtocol */,
+				BEA000000000000000000032 /* BeamTerminal */,
+				BEA000000000000000000033 /* BeamRenderer */,
+			);
+			productName = Beam;
+			productReference = BEA000000000000000000004 /* Beam.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BEA000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = BEA000000000000000000020 /* Build configuration list for PBXProject "Beam" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = BEA000000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				BEA000000000000000000030 /* XCLocalSwiftPackageReference ".." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = BEA000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				BEA000000000000000000010 /* Beam */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BEA000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BEA000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		BEA000000000000000000021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = BEA000000000000000000006 /* Beam.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		BEA000000000000000000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = BEA000000000000000000006 /* Beam.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		BEA000000000000000000024 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		BEA000000000000000000025 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		BEA000000000000000000020 /* Build configuration list for PBXProject "Beam" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BEA000000000000000000021 /* Debug */,
+				BEA000000000000000000022 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BEA000000000000000000023 /* Build configuration list for PBXNativeTarget "Beam" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BEA000000000000000000024 /* Debug */,
+				BEA000000000000000000025 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		BEA000000000000000000030 /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BEA000000000000000000031 /* BeamProtocol */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BeamProtocol;
+		};
+		BEA000000000000000000032 /* BeamTerminal */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BeamTerminal;
+		};
+		BEA000000000000000000033 /* BeamRenderer */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BeamRenderer;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = BEA000000000000000000001 /* Project object */;
+}

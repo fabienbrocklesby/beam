@@ -17,9 +17,16 @@ make ghostty                                    # libghostty, a few minutes
 make run
 ```
 
-You need Xcode with its iOS platform (`make check` compiles the phone's parts
-for iOS) and Zig (the version in `vendor/ghostty/build.zig.zon`). Nothing else
-gets installed.
+You need Xcode with its iOS platform (`make check` builds the iPhone app) and
+Zig (the version in `vendor/ghostty/build.zig.zon`). Nothing else gets
+installed.
+
+To run the iPhone app on your own phone, put your team in
+`ios/Signing.xcconfig`, which git ignores, then open `ios/Beam.xcodeproj`:
+
+```
+DEVELOPMENT_TEAM = <your team ID>
+```
 
 ## Structure
 
@@ -43,6 +50,8 @@ Sources/BeamRenderer/    A terminal's viewport drawn with CoreText into any
                          CGContext: the phone's terminal. No UIKit, and apart
                          from BeamTerminal so beamd never loads CoreText.
                          Built for iOS too.
+Sources/BeamMobile/      The iPhone app (UIKit), one folder per feature, built
+                         by ios/Beam.xcodeproj from the package's products.
 Sources/BeamDaemon/      beamd, which owns every pane's pty (docs/sessions.md).
 Sources/BeamAttach/      beam-attach, the C byte pump each pane runs.
 Sources/SessionSpawn/    How beamd starts a session's shell (C, since it forks).
@@ -64,7 +73,8 @@ make run      # build and launch
 make test     # swift test
 make format   # swift format, in place
 make ios      # the protocol, the terminal and the renderer, built for iOS
-make check    # lint, dash check, tests, iOS build, release build, bundle budget
+make phone    # the iPhone app, built for a device without signing
+make check    # lint, dash check, tests, iOS builds, release build, bundle budget
 make bench    # idle memory against its budget
 make launch   # cold launch time against its budget
 make ghostty  # rebuild libghostty, only after a submodule bump
@@ -130,7 +140,9 @@ non-obvious. No em or en dashes anywhere (code, comments, docs, commits):
 ## Testing
 
 - Logic lives in `BeamCore`, or in `BeamProtocol` when a phone needs it too,
-  and gets a failing test first, then the code.
+  and gets a failing test first, then the code. The iPhone app builds in
+  Xcode, where `swift test` never reaches, so its logic lives in a package
+  target too and the app stays thin.
 - Every bug fix gets a regression test.
 - UI is checked by using it: run `build/Beam.app/Contents/MacOS/Beam`, follow
   its logs with
