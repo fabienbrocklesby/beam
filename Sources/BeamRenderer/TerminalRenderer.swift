@@ -11,7 +11,8 @@ import Foundation
 /// points, with the scale in the context's transform. The grid fills the
 /// rectangle from the origin to `metrics` times its columns and rows, row 0
 /// at the top, so a view whose y runs down flips its context about the
-/// grid's height first.
+/// grid's height first. Nothing outside it is drawn: when the grid shrinks,
+/// what it no longer covers is the caller's to clear.
 public final class TerminalRenderer {
     /// A cell's colours once inverse, the selection, a block cursor and faint
     /// have had their say.
