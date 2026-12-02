@@ -63,7 +63,7 @@ make app      # build/Beam.app (release)
 make run      # build and launch
 make test     # swift test
 make format   # swift format, in place
-make ios      # the protocol and the terminal, built for iOS
+make ios      # the protocol, the terminal and the renderer, built for iOS
 make check    # lint, dash check, tests, iOS build, release build, bundle budget
 make bench    # idle memory against its budget
 make launch   # cold launch time against its budget
