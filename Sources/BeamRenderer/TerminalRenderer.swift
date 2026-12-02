@@ -39,6 +39,12 @@ public final class TerminalRenderer {
     public var selectionBackground: TerminalColors.Color? {
         didSet { drawn = nil }
     }
+    /// The character under a block cursor. Nil draws it in its cell's
+    /// background, as Ghostty does without a theme. Changing it redraws
+    /// every row.
+    public var cursorText: TerminalColors.Color? {
+        didSet { drawn = nil }
+    }
 
     let scale: CGFloat
     /// Regular, bold, italic and bold italic, as `face(for:)` counts them.
@@ -59,6 +65,14 @@ public final class TerminalRenderer {
             guard !traits.isEmpty else { return font }
             return CTFontCreateCopyWithSymbolicTraits(font, 0, nil, traits, [.traitBold, .traitItalic]) ?? font
         }
+    }
+
+    /// Takes `theme`'s selection and cursor text. Its other colours come in
+    /// the viewport, from a terminal given the same theme.
+    public func setTheme(_ theme: Theme) {
+        selectionForeground = theme.selectionForeground
+        selectionBackground = theme.selectionBackground
+        cursorText = theme.cursorText
     }
 
     /// The rows a draw of only what changed draws: those the viewport says
@@ -144,7 +158,7 @@ public final class TerminalRenderer {
                 background: selectionBackground ?? viewport.foreground)
         }
         if block?.contains(column) == true {
-            paint = Paint(text: paint.background, background: viewport.cursorColor ?? viewport.foreground)
+            paint = Paint(text: cursorText ?? paint.background, background: viewport.cursorColor ?? viewport.foreground)
         }
         if cell.style.contains(.faint) {
             paint.text = paint.text.halfway(to: paint.background)

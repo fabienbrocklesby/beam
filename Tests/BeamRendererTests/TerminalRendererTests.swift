@@ -234,10 +234,14 @@ struct TerminalRendererTests {
         #expect(isClose(try drawn(viewport("\(Self.redCursor)ab")).color(column: 2, row: 0), Self.red))
     }
 
-    @Test func aBlockCursorDrawsItsCharacterInTheCellsBackground() throws {
+    @Test func aBlockCursorDrawsItsCharacterInTheCellsBackgroundUnlessGivenACursorText() throws {
         let viewport = try viewport("\(Self.redCursor)\(Self.block)\u{1b}[1G")
         #expect(viewport.cursor?.column == 0)
         #expect(isClose(try drawn(viewport).color(column: 0, row: 0), Self.background))
+
+        let renderer = TerminalRenderer(font: font, scale: 2)
+        renderer.cursorText = Self.green
+        #expect(isClose(try drawn(viewport, by: renderer).color(column: 0, row: 0), Self.green))
     }
 
     @Test func aHollowCursorIsAnOutline() throws {
@@ -362,13 +366,37 @@ struct TerminalRendererTests {
         #expect(renderer.changedRows(in: try #require(terminal.readViewport())) == [0, 1, 2, 3])
     }
 
-    @Test func newSelectionColoursDrawEveryRow() throws {
+    @Test func newSelectionOrCursorTextColoursDrawEveryRow() throws {
         let renderer = try renderer(after: blank())
         renderer.selectionBackground = Self.green
         #expect(renderer.changedRows(in: blank()) == [0, 1, 2, 3])
         _ = try drawn(blank(), scale: 1, by: renderer)
         renderer.selectionForeground = Self.red
         #expect(renderer.changedRows(in: blank()) == [0, 1, 2, 3])
+        _ = try drawn(blank(), scale: 1, by: renderer)
+        renderer.cursorText = Self.red
+        #expect(renderer.changedRows(in: blank()) == [0, 1, 2, 3])
+    }
+
+    // MARK: Themes
+
+    @Test func aRendererGivenAThemeTakesItsSelectionAndCursorText() {
+        let renderer = TerminalRenderer(font: font, scale: 1)
+        renderer.setTheme(.light)
+        #expect(renderer.selectionForeground == Theme.light.selectionForeground)
+        #expect(renderer.selectionBackground == Theme.light.selectionBackground)
+        #expect(renderer.cursorText == Theme.light.cursorText)
+    }
+
+    @Test func aNewThemeDrawsEveryRow() throws {
+        let terminal = try terminal("\u{1b}[31mred", rows: 4)
+        terminal.setTheme(.dark)
+        let renderer = TerminalRenderer(font: font, scale: 1)
+        renderer.setTheme(.dark)
+        _ = try drawn(try #require(terminal.readViewport()), scale: 1, by: renderer)
+        terminal.setTheme(.light)
+        renderer.setTheme(.light)
+        #expect(renderer.changedRows(in: try #require(terminal.readViewport())) == [0, 1, 2, 3])
     }
 
     @Test func aViewportOfAnotherHeightDrawsEveryRow() throws {
@@ -396,17 +424,15 @@ struct TerminalRendererTests {
 
     /// Draws a screen of most of what a terminal shows, dark and light, as
     /// PNGs in the temporary directory's BeamRendererTests folder.
-    @Test(arguments: [
-        ("dark", Color(red: 255, green: 255, blue: 255), Color(red: 30, green: 30, blue: 30)),
-        ("light", Color(red: 0, green: 0, blue: 0), Color(red: 254, green: 255, blue: 255)),
-    ])
-    func aSampleScreenIsDrawn(name: String, foreground: Color, background: Color) throws {
+    @Test(arguments: [("dark", Theme.dark), ("light", Theme.light)])
+    func aSampleScreenIsDrawn(name: String, theme: Theme) throws {
         let terminal = try Terminal(
             size: WindowSize(columns: 40, rows: 12, width: 400, height: 240), scrollbackBytes: 10_000)
-        terminal.setColors(foreground: foreground, background: background)
+        terminal.setTheme(theme)
         let lines = [
             "\u{1b}[1;32mme@host\u{1b}[0m:\u{1b}[1;34m~/beam\u{1b}[0m$ ls -la",
             "\u{1b}[31mred \u{1b}[32mgreen \u{1b}[33myellow \u{1b}[34mblue \u{1b}[35mmagenta \u{1b}[36mcyan\u{1b}[0m",
+            "\u{1b}[91mred \u{1b}[92mgreen \u{1b}[93myellow \u{1b}[94mblue \u{1b}[95mmagenta \u{1b}[96mcyan\u{1b}[0m",
             "\u{1b}[1mbold\u{1b}[0m \u{1b}[3mitalic\u{1b}[0m \u{1b}[2mfaint\u{1b}[0m \u{1b}[7minverse\u{1b}[0m "
                 + "\u{1b}[9mstrike\u{1b}[0m \u{1b}[53mover\u{1b}[0m",
             "\u{1b}[4msingle\u{1b}[0m \u{1b}[21mdouble\u{1b}[0m \u{1b}[4:3;58:2::255:0:0mcurly\u{1b}[0m "
@@ -422,12 +448,14 @@ struct TerminalRendererTests {
             "$ selected words here",
         ]
         feed(terminal, lines.joined(separator: "\r\n") + "\r\n$ ")
-        terminal.select(from: (column: 2, row: 9), to: (column: 15, row: 9))
+        terminal.select(from: (column: 2, row: 10), to: (column: 15, row: 10))
         let viewport = try #require(terminal.readViewport())
-        let bitmap = try drawn(viewport)
+        let renderer = TerminalRenderer(font: font, scale: 2)
+        renderer.setTheme(theme)
+        let bitmap = try drawn(viewport, by: renderer)
         try bitmap.writePNG(named: "sample-\(name)")
-        for row in 0..<11 {
-            #expect(bitmap.ink(column: 0, row: row, columns: 40, against: background) > 0)
+        for row in 0..<12 {
+            #expect(bitmap.ink(column: 0, row: row, columns: 40, against: theme.background) > 0)
         }
     }
 }
