@@ -30,6 +30,9 @@ public final class Terminal {
 
     private let terminal: GhosttyTerminal
     private let scrollbackBytes: Int
+    /// Made on the first read: beamd keeps a terminal for every session and
+    /// never draws one.
+    private var viewportReader: ViewportReader?
     /// What the terminal tells a program that asks how big it is, within
     /// `WindowSize`'s bound.
     public private(set) var size: WindowSize
@@ -247,8 +250,8 @@ public final class Terminal {
         let history = scrollbackRows
         let kept = max(scrollback, 0)
         guard kept < history, columns > 0, rows > 0,
-            let start = cell(column: 0, row: history - kept),
-            let end = cell(column: columns - 1, row: history + Int(rows) - 1)
+            let start = cell(GHOSTTY_POINT_TAG_SCREEN, column: 0, row: history - kept),
+            let end = cell(GHOSTTY_POINT_TAG_SCREEN, column: columns - 1, row: history + Int(rows) - 1)
         else { return nil }
         var selection = GhosttySelection()
         selection.size = MemoryLayout<GhosttySelection>.size
@@ -257,16 +260,48 @@ public final class Terminal {
         return selection
     }
 
-    /// A cell by its column and its row counted from the top of the
-    /// scrollback, good until the terminal is next written to.
-    private func cell(column: UInt16, row: Int) -> GhosttyGridRef? {
+    /// A cell by its column and its row counted from the top of what `area`
+    /// names, good until the terminal is next written to. Nil when the
+    /// terminal has no such cell.
+    private func cell(_ area: GhosttyPointTag, column: UInt16, row: Int) -> GhosttyGridRef? {
+        guard let row = UInt32(exactly: row) else { return nil }
         var point = GhosttyPoint()
-        point.tag = GHOSTTY_POINT_TAG_SCREEN
-        point.value.coordinate = GhosttyPointCoordinate(x: column, y: UInt32(row))
+        point.tag = area
+        point.value.coordinate = GhosttyPointCoordinate(x: column, y: row)
         var cell = GhosttyGridRef()
         cell.size = MemoryLayout<GhosttyGridRef>.size
         guard ghostty_terminal_grid_ref(terminal, point, &cell) == GHOSTTY_SUCCESS else { return nil }
         return cell
+    }
+
+    /// What the terminal shows now, as values to draw. Marks it all seen, so
+    /// the next read's rows say what changed since this one. Nil when the
+    /// terminal cannot make room to read into.
+    public func readViewport() -> Viewport? {
+        if viewportReader == nil {
+            viewportReader = ViewportReader()
+        }
+        return viewportReader?.read(terminal)
+    }
+
+    /// Selects from one cell of the viewport to another, both included, as a
+    /// drag across text does: the rows between are selected whole. The
+    /// selection stays with its text as it scrolls. A cell off the screen
+    /// selects nothing and leaves the selection as it was.
+    public func select(from start: (column: Int, row: Int), to end: (column: Int, row: Int)) {
+        guard let startColumn = UInt16(exactly: start.column), let endColumn = UInt16(exactly: end.column),
+            let start = cell(GHOSTTY_POINT_TAG_VIEWPORT, column: startColumn, row: start.row),
+            let end = cell(GHOSTTY_POINT_TAG_VIEWPORT, column: endColumn, row: end.row)
+        else { return }
+        var selection = GhosttySelection()
+        selection.size = MemoryLayout<GhosttySelection>.size
+        selection.start = start
+        selection.end = end
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &selection)
+    }
+
+    public func clearSelection() {
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nil)
     }
 
     /// Whether text that passes the last column carries on in the next row

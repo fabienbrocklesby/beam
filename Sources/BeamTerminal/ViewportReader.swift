@@ -1,0 +1,212 @@
+import BeamProtocol
+import GhosttyVt
+
+/// A terminal's render state and what was last read from it. Rows the render
+/// state says are unchanged are handed back as they were, so a read after
+/// one row's write costs one row.
+final class ViewportReader {
+    private let state: GhosttyRenderState
+    private let rowIterator: GhosttyRenderStateRowIterator
+    private let rowCells: GhosttyRenderStateRowCells
+    private var rows: [Viewport.Row] = []
+
+    /// Nil when libghostty-vt cannot allocate the render state.
+    init?() {
+        var state: GhosttyRenderState?
+        var rowIterator: GhosttyRenderStateRowIterator?
+        var rowCells: GhosttyRenderStateRowCells?
+        guard ghostty_render_state_new(nil, &state) == GHOSTTY_SUCCESS,
+            ghostty_render_state_row_iterator_new(nil, &rowIterator) == GHOSTTY_SUCCESS,
+            ghostty_render_state_row_cells_new(nil, &rowCells) == GHOSTTY_SUCCESS,
+            let state, let rowIterator, let rowCells
+        else {
+            ghostty_render_state_row_cells_free(rowCells)
+            ghostty_render_state_row_iterator_free(rowIterator)
+            ghostty_render_state_free(state)
+            return nil
+        }
+        self.state = state
+        self.rowIterator = rowIterator
+        self.rowCells = rowCells
+    }
+
+    deinit {
+        ghostty_render_state_row_cells_free(rowCells)
+        ghostty_render_state_row_iterator_free(rowIterator)
+        ghostty_render_state_free(state)
+    }
+
+    /// What `terminal` shows now. Marks it all seen, so the next read's rows
+    /// say what changed since this one.
+    func read(_ terminal: GhosttyTerminal) -> Viewport? {
+        guard ghostty_render_state_update(state, terminal) == GHOSTTY_SUCCESS else { return nil }
+        var colors = GhosttyRenderStateColors()
+        colors.size = MemoryLayout<GhosttyRenderStateColors>.size
+        var dirty = GHOSTTY_RENDER_STATE_DIRTY_FULL
+        var count: UInt16 = 0
+        var iterator: GhosttyRenderStateRowIterator? = rowIterator
+        guard ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors) == GHOSTTY_SUCCESS,
+            ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty) == GHOSTTY_SUCCESS,
+            ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROWS, &count) == GHOSTTY_SUCCESS,
+            ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &iterator) == GHOSTTY_SUCCESS
+        else { return nil }
+        // A full redraw comes with new colours, a resize, or a screen
+        // switched: nothing kept from the last read still holds.
+        let kept = dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || rows.count != Int(count) ? [] : rows
+        var read: [Viewport.Row] = []
+        read.reserveCapacity(Int(count))
+        while ghostty_render_state_row_iterator_next(rowIterator) {
+            var rowDirty = true
+            _ = ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &rowDirty)
+            let selection = rowSelection()
+            if !rowDirty, read.count < kept.count {
+                // A row's selection is part of how it looks, whatever the
+                // render state marked.
+                var row = kept[read.count]
+                row.isChanged = row.selection != selection
+                row.selection = selection
+                read.append(row)
+            } else {
+                read.append(Viewport.Row(cells: cells(), selection: selection, isChanged: true))
+            }
+        }
+        // Cleaned only once read whole: a read that gave up leaves the rows
+        // marked, and the next read takes them.
+        _ = ghostty_render_state_clean(state)
+        rows = read
+        return Viewport(
+            foreground: color(colors.foreground), background: color(colors.background),
+            cursorColor: colors.cursor_has_value ? color(colors.cursor) : nil, rows: read, cursor: cursor())
+    }
+
+    private func color(_ color: GhosttyColorRgb) -> TerminalColors.Color {
+        TerminalColors.Color(red: color.r, green: color.g, blue: color.b)
+    }
+
+    /// The selected columns of the iterator's row.
+    private func rowSelection() -> ClosedRange<Int>? {
+        var selection = GhosttyRenderStateRowSelection()
+        selection.size = MemoryLayout<GhosttyRenderStateRowSelection>.size
+        guard
+            ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selection)
+                == GHOSTTY_SUCCESS
+        else { return nil }
+        let start = Int(selection.start_x)
+        let end = Int(selection.end_x)
+        return min(start, end)...max(start, end)
+    }
+
+    /// The cells of the iterator's row.
+    private func cells() -> [Viewport.Cell] {
+        var handle: GhosttyRenderStateRowCells? = rowCells
+        guard ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &handle) == GHOSTTY_SUCCESS
+        else { return [] }
+        var cells: [Viewport.Cell] = []
+        while ghostty_render_state_row_cells_next(rowCells) {
+            cells.append(cell())
+        }
+        return cells
+    }
+
+    /// The cell `rowCells` is on.
+    private func cell() -> Viewport.Cell {
+        var raw: GhosttyCell = 0
+        _ = ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw)
+        var wide = GHOSTTY_CELL_WIDE_NARROW
+        _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide)
+        var cell = Viewport.Cell(text: text(raw))
+        switch wide {
+        case GHOSTTY_CELL_WIDE_WIDE: cell.width = .wide
+        case GHOSTTY_CELL_WIDE_SPACER_TAIL, GHOSTTY_CELL_WIDE_SPACER_HEAD: cell.width = .spacer
+        default: cell.width = .narrow
+        }
+        var color = GhosttyColorRgb()
+        if ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &color)
+            == GHOSTTY_SUCCESS
+        {
+            cell.foreground = self.color(color)
+        }
+        if ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &color)
+            == GHOSTTY_SUCCESS
+        {
+            cell.background = self.color(color)
+        }
+        var styled = false
+        _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_STYLING, &styled)
+        if styled {
+            var style = GhosttyStyle()
+            style.size = MemoryLayout<GhosttyStyle>.size
+            if ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style)
+                == GHOSTTY_SUCCESS
+            {
+                cell.style = Self.style(style)
+                cell.underline = Self.underline(style.underline)
+            }
+        }
+        return cell
+    }
+
+    /// The text of `raw`, the cell `rowCells` is on. Most cells hold one
+    /// character, read from the cell itself; a cluster is asked for whole.
+    private func text(_ raw: GhosttyCell) -> String {
+        var content = GHOSTTY_CELL_CONTENT_CODEPOINT
+        _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CONTENT_TAG, &content)
+        if content == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME {
+            var count: UInt32 = 0
+            _ = ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &count)
+            var codepoints = [UInt32](repeating: 0, count: Int(count))
+            let result = codepoints.withUnsafeMutableBufferPointer {
+                ghostty_render_state_row_cells_get(
+                    rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, $0.baseAddress)
+            }
+            guard result == GHOSTTY_SUCCESS else { return "" }
+            var text = String.UnicodeScalarView()
+            text.append(contentsOf: codepoints.compactMap { Unicode.Scalar($0) })
+            return String(text)
+        }
+        var codepoint: UInt32 = 0
+        _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint)
+        guard codepoint != 0, let scalar = Unicode.Scalar(codepoint) else { return "" }
+        return String(scalar)
+    }
+
+    private static func style(_ style: GhosttyStyle) -> Viewport.Cell.Style {
+        var result: Viewport.Cell.Style = []
+        if style.bold { result.insert(.bold) }
+        if style.italic { result.insert(.italic) }
+        if style.faint { result.insert(.faint) }
+        if style.inverse { result.insert(.inverse) }
+        if style.invisible { result.insert(.invisible) }
+        if style.strikethrough { result.insert(.strikethrough) }
+        return result
+    }
+
+    private static func underline(_ underline: Int32) -> Viewport.Cell.Underline {
+        switch GhosttySgrUnderline(rawValue: underline) {
+        case GHOSTTY_SGR_UNDERLINE_SINGLE: .single
+        case GHOSTTY_SGR_UNDERLINE_DOUBLE: .double
+        case GHOSTTY_SGR_UNDERLINE_CURLY: .curly
+        case GHOSTTY_SGR_UNDERLINE_DOTTED: .dotted
+        case GHOSTTY_SGR_UNDERLINE_DASHED: .dashed
+        default: .none
+        }
+    }
+
+    private func cursor() -> Viewport.Cursor? {
+        var cursor = GhosttyRenderStateCursor()
+        cursor.size = MemoryLayout<GhosttyRenderStateCursor>.size
+        guard ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor) == GHOSTTY_SUCCESS,
+            cursor.visible, cursor.viewport_has_value
+        else { return nil }
+        let shape: Viewport.Cursor.Shape =
+            switch cursor.visual_style {
+            case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BAR: .bar
+            case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_UNDERLINE: .underline
+            case GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK_HOLLOW: .hollowBlock
+            default: .block
+            }
+        return Viewport.Cursor(
+            shape: shape, column: Int(cursor.viewport_x), row: Int(cursor.viewport_y),
+            isOnWideTail: cursor.wide_tail)
+    }
+}
