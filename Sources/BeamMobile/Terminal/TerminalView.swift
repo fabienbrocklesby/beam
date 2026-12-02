@@ -7,12 +7,16 @@ import UIKit
 /// safe area, centred across it from its top, and the background everywhere
 /// else.
 ///
+/// The terminal's size is its owner's to set (`resize(to:)`): a session's
+/// is the host's, which says it in order with the output either side of it.
+/// The view says what fits it through `onResize`.
+///
 /// UIKit hands `draw(_:)` the whole view whatever was invalidated, so a frame
 /// draws every row, and one is asked for only when a read finds a row to
 /// draw.
 final class TerminalView: UIView {
     let terminal: Terminal
-    /// Told the grid's size each time the view's bounds give it a new one.
+    /// Told the grid that fits each time the view's bounds give a new one.
     var onResize: ((WindowSize) -> Void)?
 
     private let font: TerminalFont
@@ -49,6 +53,12 @@ final class TerminalView: UIView {
     /// Shows a program's output.
     func write(_ bytes: UnsafeRawBufferPointer) {
         terminal.write(bytes)
+        read()
+    }
+
+    /// Lays the terminal out at `size`, whether or not it fits the view.
+    func resize(to size: WindowSize) {
+        terminal.resize(size)
         read()
     }
 
@@ -95,7 +105,6 @@ final class TerminalView: UIView {
             height: UInt16(clamping: Int((CGFloat(rows) * metrics.height * scale).rounded())))
         guard size != gridSize else { return }
         gridSize = size
-        terminal.resize(size)
         onResize?(size)
     }
 
