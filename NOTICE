@@ -28,3 +28,14 @@ the Noise Protocol Framework. One is from cacophony
 (https://github.com/haskell-cryptography/cacophony), which is in the public
 domain. The other is from snow (https://github.com/mcginty/snow), Copyright (c)
 2021 Jake McGinty, used under the MIT license, whose terms are those above.
+
+The iPhone app bundles three fonts, which Ghostty also uses by default, from
+their projects' own releases, in Sources/BeamMobile/Fonts/ beside their
+licenses:
+- JetBrainsMono.ttf and JetBrainsMono-Italic.ttf are JetBrains Mono 2.304's
+  variable fonts (https://github.com/JetBrains/JetBrainsMono), Copyright 2020
+  The JetBrains Mono Project Authors, under the SIL Open Font License 1.1
+  (JetBrainsMono-OFL.txt).
+- SymbolsNerdFont-Regular.ttf is Nerd Fonts 3.4.0's symbols only font
+  (https://github.com/ryanoasis/nerd-fonts), Copyright (c) 2014 Ryan L
+  McIntyre, under the MIT license (SymbolsNerdFont-LICENSE.txt).

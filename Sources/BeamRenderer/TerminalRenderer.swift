@@ -56,16 +56,19 @@ public final class TerminalRenderer {
     /// for a character in their ranges that the font draws.
     var sprites: [Unicode.Scalar: Sprite?] = [:]
 
-    /// `font` is any monospaced font. `scale` is the context's pixels to a
-    /// point, which the cells are rounded to.
-    public init(font: CTFont, scale: CGFloat) {
-        metrics = CellMetrics(font: font, scale: scale)
+    /// `font`'s faces are monospaced, its cells measured from the regular
+    /// one. `scale` is the context's pixels to a point, which the cells are
+    /// rounded to.
+    public init(font: TerminalFont, scale: CGFloat) {
+        metrics = CellMetrics(font: font.regular, scale: scale)
         self.scale = scale
-        let styles: [CTFontSymbolicTraits] = [[], .traitBold, .traitItalic, [.traitBold, .traitItalic]]
-        faces = styles.map { traits in
-            guard !traits.isEmpty else { return font }
-            return CTFontCreateCopyWithSymbolicTraits(font, 0, nil, traits, [.traitBold, .traitItalic]) ?? font
-        }
+        faces = [font.regular, font.bold, font.italic, font.boldItalic]
+    }
+
+    /// `font` is any monospaced font, its bold and italic found by CoreText's
+    /// traits.
+    public convenience init(font: CTFont, scale: CGFloat) {
+        self.init(font: TerminalFont(font), scale: scale)
     }
 
     /// Takes `theme`'s selection and cursor text. Its other colours come in
