@@ -36,9 +36,17 @@ module GhosttyVt {
     export *
 }
 MAP
+# Ghostty's build leaves out a platform whose SDK it cannot find, and says
+# nothing, so a missing slice stops here rather than in a later iOS build.
 set --
-for library in "$vt"/out/lib/ghostty-vt.xcframework/*/*.a; do
-  set -- "$@" -library "$library" -headers "$headers"
+for slice in macos-arm64_x86_64 ios-arm64 ios-arm64-simulator; do
+  for library in "$vt/out/lib/ghostty-vt.xcframework/$slice/"*.a; do
+    if [ ! -f "$library" ]; then
+      echo "error: libghostty-vt was built without $slice: is Xcode's iOS platform installed?" >&2
+      exit 1
+    fi
+    set -- "$@" -library "$library" -headers "$headers"
+  done
 done
 rm -rf macos/GhosttyVt.xcframework
 xcodebuild -create-xcframework "$@" -output macos/GhosttyVt.xcframework >/dev/null
