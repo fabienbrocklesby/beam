@@ -8,11 +8,33 @@ extension DaemonSocket {
     /// socket it serves. The caller reaps that process.
     public static func connect(to path: String, starting beamd: String) throws -> (socket: Int32, started: pid_t?) {
         if let running = try? connect(to: path) { return (running, nil) }
+        // Beam and beam-serve can both find nothing there at once. One starts
+        // beamd while the other waits and then connects to it: a second start
+        // would unlink the first's socket and strand its sessions.
+        let lock = try startLock(for: path)
+        defer { Darwin.close(lock) }
+        if let running = try? connect(to: path) { return (running, nil) }
         let listener = try listen(at: path)
         defer { Darwin.close(listener) }
         let process = try start(beamd, listener: listener)
         // Queued until beamd accepts it, so there is no start to wait for.
         return (try connect(to: path), process)
+    }
+
+    /// An exclusive `flock` on a file beside `path`, held until the
+    /// descriptor is closed or its process ends, so a starter that crashes
+    /// holds nobody up.
+    private static func startLock(for path: String) throws -> Int32 {
+        let lock = open(path + ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard lock >= 0 else { throw Failure.system("open", errno) }
+        while flock(lock, LOCK_EX) != 0 {
+            let error = errno
+            guard error == EINTR else {
+                Darwin.close(lock)
+                throw Failure.system("flock", error)
+            }
+        }
+        return lock
     }
 
     /// Starts beamd in a session of its own, so it outlives whoever started
