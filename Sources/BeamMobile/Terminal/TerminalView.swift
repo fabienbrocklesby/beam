@@ -114,13 +114,16 @@ final class TerminalView: UIView {
             x: safeAreaInsets.left, y: safeAreaInsets.top,
             width: CGFloat(viewport.rows.first?.cells.count ?? 0) * renderer.metrics.width,
             height: CGFloat(viewport.rows.count) * renderer.metrics.height)
+        // Everything but the grid, a pixel past the bounds and a pixel under
+        // the grid's edges, so no pixel is left half covered: bounds that are
+        // not whole pixels leave one at their edges, and the renderer moves
+        // the grid onto whole pixels, up to half a pixel from here. The grid's
+        // rows cover what this fills under them.
+        let pixel = 1 / scale
         context.setFillColor(viewport.background.cgColor)
-        context.fill([
-            CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: grid.minY - bounds.minY),
-            CGRect(x: bounds.minX, y: grid.maxY, width: bounds.width, height: bounds.maxY - grid.maxY),
-            CGRect(x: bounds.minX, y: grid.minY, width: grid.minX - bounds.minX, height: grid.height),
-            CGRect(x: grid.maxX, y: grid.minY, width: bounds.maxX - grid.maxX, height: grid.height),
-        ])
+        context.addRect(bounds.insetBy(dx: -pixel, dy: -pixel))
+        context.addRect(grid.insetBy(dx: pixel, dy: pixel))
+        context.fillPath(using: .evenOdd)
         // The renderer's y runs up from the grid's bottom.
         context.translateBy(x: grid.minX, y: grid.maxY)
         context.scaleBy(x: 1, y: -1)
