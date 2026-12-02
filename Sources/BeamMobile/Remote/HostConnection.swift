@@ -82,6 +82,10 @@ final class HostConnection {
         send(link.resize(to: size))
     }
 
+    func claim() {
+        send(link.claim())
+    }
+
     private func dial(_ dial: NWConnection, became state: NWConnection.State) {
         switch state {
         case .ready:

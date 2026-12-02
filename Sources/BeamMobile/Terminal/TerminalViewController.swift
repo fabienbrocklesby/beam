@@ -20,6 +20,7 @@ final class TerminalViewController: UIViewController {
     private let pane: PaneID
     private let connection: HostConnection
     private var terminalView: TerminalView?
+    private var takeOver: UIBarButtonItem?
     private var isViewing = false
     /// Set once the session's shell has exited: what it last showed stays.
     private var hasEnded = false
@@ -65,6 +66,9 @@ final class TerminalViewController: UIViewController {
             terminalView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             terminalView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
         ])
+        // Shown while another viewer or a Mac pane decides the size.
+        takeOver = UIBarButtonItem(
+            title: "Take Over", primaryAction: UIAction { [weak self] _ in self?.connection.claim() })
         terminalView.onResize = { [weak self] size in self?.fit(size) }
         terminalView.onInput = { [weak self] input in self?.connection.type(input) }
         connection.onView = { [weak self] event in self?.heard(event) }
@@ -100,11 +104,13 @@ final class TerminalViewController: UIViewController {
         switch event {
         case .view(.output(let bytes)):
             bytes.withUnsafeBytes { terminalView?.write($0) }
-        case .view(.resized(let size, _)):
+        case .view(.resized(let size, let isOwner)):
             terminalView?.resize(to: size)
+            navigationItem.rightBarButtonItem = isOwner ? nil : takeOver
         case .view(.ended):
             hasEnded = true
             title = "Ended"
+            navigationItem.rightBarButtonItem = nil
         case .viewClosed:
             // Cut off rather than over: back to the list, which says why.
             guard !hasEnded else { return }

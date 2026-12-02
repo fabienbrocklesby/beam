@@ -7,7 +7,7 @@
 /// more so nothing that changed in between is missed; from then on it keeps
 /// the host's sessions as they start, change and end. It shows one session
 /// at a time, in a view stream of its own, which takes what is typed and the
-/// device's size.
+/// device's size, and can take the session's size over.
 ///
 /// A host that refuses it is told nothing more. A reply that does not read,
 /// anything after it that does not open or is no stream frame, and a control
@@ -127,6 +127,12 @@ public final class HostLink {
     /// takes while the device owns it.
     public func resize(to size: WindowSize) -> [UInt8] {
         onView(DaemonFrame(.resize, payload: size.bytes))
+    }
+
+    /// Takes the session on show over: its size becomes the device's own,
+    /// until whoever had it claims it back.
+    public func claim() -> [UInt8] {
+        onView(DaemonFrame(.claim))
     }
 
     /// Ends the link: nothing more is read or sent.

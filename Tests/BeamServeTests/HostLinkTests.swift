@@ -152,6 +152,32 @@ struct HostLinkTests {
         }
     }
 
+    /// A phone that views a session another viewer owns is shown that
+    /// size, until it takes the session over.
+    @Test func aPhoneTakesOverASessionSomeoneElseIsSizing() async throws {
+        let first = Key()
+        let second = Key()
+        try await withBeamd { beamd in
+            let pane = try await beamd.session()
+            try await withHost(devices: paired(first, second), beamd: beamd) { host in
+                let owner = try phone(first, of: host)
+                await owner.wait(for: "the sessions") { owner.panes == [pane] }
+                owner.send(owner.link.view(pane, size: phoneSize, scrollback: scrollback))
+                await owner.wait(for: "the size") { owner.view.first == .resized(phoneSize, isOwner: true) }
+
+                let smaller = WindowSize(columns: 40, rows: 20, width: 920, height: 1040)
+                let other = try phone(second, of: host)
+                await other.wait(for: "the sessions") { other.panes == [pane] }
+                other.send(other.link.view(pane, size: smaller, scrollback: scrollback))
+                await other.wait(for: "the owner's size") { other.view.first == .resized(phoneSize, isOwner: false) }
+
+                other.send(other.link.claim())
+                await other.wait(for: "its own size") { other.view.last == .resized(smaller, isOwner: true) }
+                await owner.wait(for: "the size to go") { owner.view.last == .resized(smaller, isOwner: false) }
+            }
+        }
+    }
+
     @Test func aViewOfAPaneWithNoSessionEndsAndCloses() async throws {
         let key = Key()
         try await withBeamd { beamd in
