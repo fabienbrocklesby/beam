@@ -42,7 +42,8 @@ final class ViewportReader {
     }
 
     /// What `terminal` shows now. Marks it all seen, so the next read's rows
-    /// say what changed since this one.
+    /// say what changed since this one. Nil when render state cannot be read,
+    /// which leaves it marked for the next read.
     func read(_ terminal: GhosttyTerminal) -> Viewport? {
         guard ghostty_render_state_update(state, terminal) == GHOSTTY_SUCCESS else { return nil }
         var colors = GhosttyRenderStateColors()
@@ -81,7 +82,8 @@ final class ViewportReader {
                 row.selection = selection
                 read.append(row)
             } else {
-                read.append(Viewport.Row(cells: cells(), selection: selection, isChanged: true))
+                guard let cells = cells() else { return nil }
+                read.append(Viewport.Row(cells: cells, selection: selection, isChanged: true))
             }
             readIDs.append(id)
         }
@@ -127,11 +129,12 @@ final class ViewportReader {
         return min(start, end)...max(start, end)
     }
 
-    /// The cells of the iterator's row.
-    private func cells() -> [Viewport.Cell] {
+    /// The cells of the iterator's row. Nil when they cannot be read: a row
+    /// with no cells would be kept as it is until the row next changes.
+    private func cells() -> [Viewport.Cell]? {
         var handle: GhosttyRenderStateRowCells? = rowCells
         guard ghostty_render_state_row_get(rowIterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &handle) == GHOSTTY_SUCCESS
-        else { return [] }
+        else { return nil }
         var cells: [Viewport.Cell] = []
         while ghostty_render_state_row_cells_next(rowCells) {
             cells.append(cell())
@@ -183,23 +186,32 @@ final class ViewportReader {
     private func text(_ raw: GhosttyCell) -> String {
         var content = GHOSTTY_CELL_CONTENT_CODEPOINT
         _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CONTENT_TAG, &content)
-        if content == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME {
-            var count: UInt32 = 0
-            _ = ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &count)
-            var codepoints = [UInt32](repeating: 0, count: Int(count))
-            let result = codepoints.withUnsafeMutableBufferPointer {
-                ghostty_render_state_row_cells_get(
-                    rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, $0.baseAddress)
-            }
-            guard result == GHOSTTY_SUCCESS else { return "" }
-            var text = String.UnicodeScalarView()
-            text.append(contentsOf: codepoints.compactMap { Unicode.Scalar($0) })
-            return String(text)
+        if content == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME, let cluster = cluster() {
+            return cluster
         }
         var codepoint: UInt32 = 0
         _ = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint)
         guard codepoint != 0, let scalar = Unicode.Scalar(codepoint) else { return "" }
         return String(scalar)
+    }
+
+    /// The whole cluster in the cell `rowCells` is on. Nil when it cannot be
+    /// read, which leaves the cell's first character to show.
+    private func cluster() -> String? {
+        var count: UInt32 = 0
+        guard
+            ghostty_render_state_row_cells_get(rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &count)
+                == GHOSTTY_SUCCESS, count > 0
+        else { return nil }
+        var codepoints = [UInt32](repeating: 0, count: Int(count))
+        let result = codepoints.withUnsafeMutableBufferPointer {
+            ghostty_render_state_row_cells_get(
+                rowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, $0.baseAddress)
+        }
+        guard result == GHOSTTY_SUCCESS else { return nil }
+        var text = String.UnicodeScalarView()
+        text.append(contentsOf: codepoints.compactMap { Unicode.Scalar($0) })
+        return String(text)
     }
 
     private static func style(_ style: GhosttyStyle) -> Viewport.Cell.Style {
