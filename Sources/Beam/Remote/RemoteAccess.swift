@@ -13,13 +13,33 @@ import os
 /// not this one at this place, which shows the user launchd's notification
 /// again.
 final class RemoteAccess {
+    nonisolated enum State: Sendable {
+        case off
+        case on
+        /// Registered, and waiting for the user to allow it in Login Items.
+        case awaitingApproval
+
+        init(_ status: SMAppService.Status) {
+            switch status {
+            case .enabled: self = .on
+            case .requiresApproval: self = .awaitingApproval
+            default: self = .off
+            }
+        }
+    }
+
     private nonisolated static let plist = "dev.beam.serve.plist"
     /// launchd and the helper's file are asked off the main thread, in order.
     private static let queue = DispatchQueue(label: "dev.beam.terminal.remote")
     private let helper: URL
-    private let socket: String
-    /// As last read, for menus, which ask often.
-    private(set) var isOn = false
+    /// beam-serve's socket, where it answers Beam.
+    let socket: String
+    /// As last read, since launchd is not asked on the main thread.
+    private(set) var state = State.off {
+        didSet { onChange?() }
+    }
+    /// Each time `state` is read again.
+    var onChange: (() -> Void)?
 
     init(bundle: Bundle) {
         helper = bundle.bundleURL.appending(path: "Contents/Helpers/beam-serve")
@@ -30,9 +50,22 @@ final class RemoteAccess {
     /// answers is this build at this place.
     func start() {
         Self.queue.async { [weak self, helper, socket] in
-            let isOn = Self.repair(helper: helper, socket: socket)
-            DispatchQueue.main.async { self?.isOn = isOn }
+            let state = Self.repair(helper: helper, socket: socket)
+            DispatchQueue.main.async { self?.state = state }
         }
+    }
+
+    /// Reads it again, as after the user may have allowed it in Login Items.
+    func refresh() {
+        Self.queue.async { [weak self] in
+            let state = State(SMAppService.agent(plistName: Self.plist).status)
+            DispatchQueue.main.async { self?.state = state }
+        }
+    }
+
+    /// Where the user allows it, when macOS waits for them to.
+    func openLoginItems() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 
     func set(on: Bool) {
@@ -47,27 +80,27 @@ final class RemoteAccess {
             } catch {
                 Logger.app.error("could not turn Remote Access \(on ? "on" : "off"): \(error, privacy: .public)")
             }
-            let isOn = service.status != .notRegistered
-            DispatchQueue.main.async { self?.isOn = isOn }
+            let state = State(service.status)
+            DispatchQueue.main.async { self?.state = state }
         }
     }
 
-    /// Whether it is on, after registering it again when the beam-serve that
+    /// How it stands, after registering it again when the beam-serve that
     /// answers, if any, is not the one at `helper`. Waiting for the user's
-    /// approval in Login Items counts as on, and is left alone.
-    private nonisolated static func repair(helper: URL, socket: String) -> Bool {
+    /// approval in Login Items is left alone.
+    private nonisolated static func repair(helper: URL, socket: String) -> State {
         let service = SMAppService.agent(plistName: plist)
         let status = service.status
-        guard status == .enabled else { return status != .notRegistered }
+        guard status == .enabled else { return State(status) }
         let own: ServeBuild
         do {
             own = try ServeBuild(executable: helper)
         } catch {
             Logger.app.fault("could not read beam-serve in the bundle: \(error, privacy: .public)")
-            return true
+            return .on
         }
         if case .build(let running) = try? ServeSocket.ask(.build, at: socket, timeout: 2), running == own {
-            return true
+            return .on
         }
         Logger.app.info("beam-serve is not this build at this place, so it is registered again")
         do {
@@ -76,6 +109,6 @@ final class RemoteAccess {
         } catch {
             Logger.app.error("could not register beam-serve again: \(error, privacy: .public)")
         }
-        return service.status != .notRegistered
+        return State(service.status)
     }
 }

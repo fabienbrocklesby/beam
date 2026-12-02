@@ -40,7 +40,7 @@ enum MainMenu {
             withTitle: "Make Beam the Default App…", action: #selector(AppDelegate.makeDefaultApp(_:)),
             keyEquivalent: "")
         app.addItem(
-            withTitle: "Remote Access", action: #selector(AppDelegate.toggleRemoteAccess(_:)), keyEquivalent: "")
+            withTitle: "Remote Access…", action: #selector(AppDelegate.showRemoteAccess(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Beam", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(

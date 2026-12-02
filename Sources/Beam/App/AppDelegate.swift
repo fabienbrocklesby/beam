@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let agentsMenu: AgentsMenu
     private let notifier = AgentNotifier()
     let remoteAccess = RemoteAccess(bundle: .main)
+    private(set) lazy var remoteAccessWindow = RemoteAccessWindowController(remoteAccess: remoteAccess)
     private var windowController: MainWindowController?
     /// Runs every pane's session; nil when beamd could not be reached, and
     /// then panes run their shell themselves and agents start without hooks.
