@@ -12,15 +12,20 @@ extension TerminalRenderer {
         var positions: [CGPoint] = []
     }
 
-    /// Glyphs the font has go out in one call per face and colour, at their
-    /// cells' positions; anything else (a cluster, a wide character, a glyph
-    /// from another font) through a `CTLine` of its own.
+    /// Beam's own glyphs as paths filling their cells; glyphs the font has
+    /// in one call per face and colour, at their cells' positions; anything
+    /// else (a cluster, a wide character, a glyph from another font) through
+    /// a `CTLine` of its own.
     func drawText(of row: Viewport.Row, paints: [Paint], bottom: CGFloat, in context: CGContext) {
         var batches: [Batch] = []
         for (column, cell) in row.cells.enumerated() where isDrawn(cell) {
             let face = face(for: cell.style)
             let color = paints[column].text
             let x = CGFloat(column) * metrics.width
+            if cell.width == .narrow, let sprite = sprite(for: cell.text) {
+                draw(sprite, color: color, at: CGPoint(x: x, y: bottom), in: context)
+                continue
+            }
             guard cell.width == .narrow, let glyph = glyph(of: cell.text, in: faces[face]) else {
                 drawLine(
                     cell.text, face: faces[face], color: color, x: x,
@@ -43,6 +48,32 @@ extension TerminalRenderer {
             context.textMatrix = .identity
             CTFontDrawGlyphs(faces[batch.face], batch.glyphs, batch.positions, batch.glyphs.count, context)
         }
+    }
+
+    /// The cell's text as one of Beam's own glyphs, if it is one.
+    private func sprite(for text: String) -> Sprite? {
+        let units = text.utf16
+        guard units.count == 1, let unit = units.first, let scalar = Unicode.Scalar(unit), Sprite.mayDraw(scalar)
+        else {
+            return nil
+        }
+        if let sprite = sprites[scalar] {
+            return sprite
+        }
+        let sprite = Sprite(scalar, metrics: metrics, scale: scale)
+        sprites[scalar] = .some(sprite)
+        return sprite
+    }
+
+    /// Fills a sprite's path in its cell, which nothing it draws leaves.
+    private func draw(_ sprite: Sprite, color: TerminalColors.Color, at origin: CGPoint, in context: CGContext) {
+        context.saveGState()
+        context.clip(to: CGRect(origin: origin, size: CGSize(width: metrics.width, height: metrics.height)))
+        context.translateBy(x: origin.x, y: origin.y)
+        context.setFillColor(color.cgColor.copy(alpha: sprite.opacity) ?? color.cgColor)
+        context.addPath(sprite.path)
+        context.fillPath()
+        context.restoreGState()
     }
 
     private func isDrawn(_ cell: Viewport.Cell) -> Bool {

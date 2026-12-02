@@ -1,5 +1,5 @@
 Beam includes code adapted from Ghostty (https://github.com/ghostty-org/ghostty),
-in Sources/Beam/Ghostty/, and links libghostty. Ghostty's license follows.
+in Sources/Beam/Ghostty/ and Sources/BeamRenderer/, and links libghostty. Ghostty's license follows.
 
 MIT License
 

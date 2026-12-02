@@ -45,6 +45,9 @@ public final class TerminalRenderer {
     let faces: [CTFont]
     /// Nil before the first draw, and after anything that redraws every row.
     private var drawn: Drawn?
+    /// Beam's own glyphs, made once each at this renderer's cell size: nil
+    /// for a character in their ranges that the font draws.
+    var sprites: [Unicode.Scalar: Sprite?] = [:]
 
     /// `font` is any monospaced font. `scale` is the context's pixels to a
     /// point, which the cells are rounded to.

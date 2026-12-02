@@ -11,8 +11,8 @@ import Testing
 struct TerminalRendererTests {
     typealias Color = TerminalColors.Color
 
-    private static let foreground = Color(red: 220, green: 220, blue: 220)
-    private static let background = Color(red: 16, green: 32, blue: 48)
+    static let foreground = Color(red: 220, green: 220, blue: 220)
+    static let background = Color(red: 16, green: 32, blue: 48)
     private static let red = Color(red: 255, green: 0, blue: 0)
     private static let green = Color(red: 10, green: 200, blue: 10)
     private static let marker = Color(red: 255, green: 0, blue: 255)
@@ -20,12 +20,12 @@ struct TerminalRendererTests {
     /// Sets the cursor's colour (OSC 12) to `red`.
     private static let redCursor = "\u{1b}]12;rgb:ff/00/00\u{07}"
     /// Hides the cursor (DECTCEM), which would sit in the cell after the text.
-    private static let noCursor = "\u{1b}[?25l"
+    static let noCursor = "\u{1b}[?25l"
     /// A full block, which covers its cell's middle wherever the font puts
     /// its edges.
     private static let block = "\u{2588}"
 
-    private let font = CTFontCreateWithName("Menlo" as CFString, 13, nil)
+    let font = CTFontCreateWithName("Menlo" as CFString, 13, nil)
 
     private func terminal(_ output: String, columns: Int = 8, rows: Int = 3) throws -> Terminal {
         let terminal = try Terminal(
@@ -41,7 +41,7 @@ struct TerminalRendererTests {
         Array(text.utf8).withUnsafeBytes { terminal.write($0) }
     }
 
-    private func viewport(_ output: String, columns: Int = 8, rows: Int = 3) throws -> Viewport {
+    func viewport(_ output: String, columns: Int = 8, rows: Int = 3) throws -> Viewport {
         try #require(try terminal(output, columns: columns, rows: rows).readViewport())
     }
 
@@ -51,15 +51,14 @@ struct TerminalRendererTests {
     }
 
     /// A fresh bitmap with every row of `viewport` drawn into it.
-    private func drawn(_ viewport: Viewport, scale: CGFloat = 2, by renderer: TerminalRenderer? = nil) throws -> Bitmap
-    {
+    func drawn(_ viewport: Viewport, scale: CGFloat = 2, by renderer: TerminalRenderer? = nil) throws -> Bitmap {
         let renderer = renderer ?? TerminalRenderer(font: font, scale: scale)
         let bitmap = try bitmap(for: viewport, metrics: renderer.metrics, scale: scale)
         renderer.draw(viewport, in: bitmap.context)
         return bitmap
     }
 
-    private func isClose(_ color: Color?, _ other: Color, within tolerance: Int = 2) -> Bool {
+    func isClose(_ color: Color?, _ other: Color, within tolerance: Int = 2) -> Bool {
         Bitmap.isClose(color, other, within: tolerance)
     }
 
@@ -413,8 +412,11 @@ struct TerminalRendererTests {
             "\u{1b}[4msingle\u{1b}[0m \u{1b}[21mdouble\u{1b}[0m \u{1b}[4:3;58:2::255:0:0mcurly\u{1b}[0m "
                 + "\u{1b}[4:4mdotted\u{1b}[0m \u{1b}[4:5mdashed\u{1b}[0m",
             "wide \u{6F22}\u{5B57} emoji \u{1F642} \u{1F469}\u{200D}\u{1F4BB} \u{1F1F3}\u{1F1FF} e\u{301} \u{FDFD}",
-            "\u{256D}\u{2500}\u{2500}\u{256E} \u{2588}\u{2593}\u{2592}\u{2591} \u{2190}\u{2192} \u{2713}\u{2717}",
-            "\u{2570}\u{2500}\u{2500}\u{256F} \u{1b}[48;2;63;99;139m background run \u{1b}[0m",
+            "\u{256D}\u{2500}\u{2500}\u{252C}\u{2500}\u{2500}\u{256E} \u{2588}\u{2593}\u{2592}\u{2591} "
+                + "\u{2580}\u{2584}\u{258C}\u{2590} \u{259A}\u{259E}\u{2599}\u{259F} \u{2190}\u{2192} \u{2713}\u{2717}",
+            "\u{2570}\u{2500}\u{2500}\u{2534}\u{2500}\u{2500}\u{256F} \u{2501}\u{2503}\u{2550}\u{2551} "
+                + "\u{1b}[48;2;63;99;139m background run \u{1b}[0m",
+            "\u{1b}[37;44m main \u{1b}[34;49m\u{E0B0}\u{1b}[0m \u{E0B1} \u{E0B3} \u{1b}[34m\u{E0B2}\u{1b}[37;44m 12:00 \u{1b}[0m",
             "\u{1b}[38;5;208m256 orange\u{1b}[0m \u{1b}[38;2;120;200;255mtruecolor\u{1b}[0m",
             "$ selected words here",
         ]
@@ -423,7 +425,7 @@ struct TerminalRendererTests {
         let viewport = try #require(terminal.readViewport())
         let bitmap = try drawn(viewport)
         try bitmap.writePNG(named: "sample-\(name)")
-        for row in 0..<10 {
+        for row in 0..<11 {
             #expect(bitmap.ink(column: 0, row: row, columns: 40, against: background) > 0)
         }
     }
