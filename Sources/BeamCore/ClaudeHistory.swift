@@ -23,8 +23,6 @@ public struct ClaudeHistory: Sendable {
     private static let chunk = 64 * 1024
     /// Where Claude Code cuts a project folder's name, before a hash.
     private static let nameLimit = 200
-    /// Longest title a conversation carries: more than a row shows.
-    private static let titleLimit = 100
 
     public let projects: URL
 
@@ -41,9 +39,8 @@ public struct ClaudeHistory: Sendable {
     /// newest first. Reads files, so callers keep it off the main thread.
     public func conversations(in folder: String) -> [Conversation] {
         let manager = FileManager.default
-        let folder = Self.resolved(folder)
+        let folder = Conversation.realPath(folder)
         let prefix = Self.projectPrefix(for: folder)
-        let root = (folder as NSString).pathComponents
         var found: [Conversation] = []
         for name in (try? manager.contentsOfDirectory(atPath: projects.path)) ?? [] where name.hasPrefix(prefix) {
             let sessions = try? manager.contentsOfDirectory(
@@ -56,21 +53,12 @@ public struct ClaudeHistory: Sendable {
                         modified: modified),
                     // Paths that differ share a project name, so the session
                     // says whether it ran here.
-                    (conversation.folder as NSString).pathComponents.starts(with: root)
+                    conversation.ran(inside: folder)
                 else { continue }
                 found.append(conversation)
             }
         }
         return found.sorted { $0.modified > $1.modified }
-    }
-
-    /// Where `path` really is, which is what Claude Code goes by:
-    /// `/private/tmp` for `/tmp`, and a link's target for a link.
-    /// Foundation's own resolving takes `/private` off again.
-    private static func resolved(_ path: String) -> String {
-        guard let real = realpath(path, nil) else { return path }
-        defer { free(real) }
-        return String(cString: real)
     }
 
     /// How the name of the folder Claude Code keeps `path`'s sessions in
@@ -93,9 +81,10 @@ public struct ClaudeHistory: Sendable {
         let named = last.last { $0.customTitle != nil }?.customTitle ?? last.last { $0.aiTitle != nil }?.aiTitle
         let prompt = last.last { $0.lastPrompt != nil }?.lastPrompt
         // Claude Code wraps what was pasted or attached in tags.
-        guard let title = named.flatMap(line) ?? prompt.flatMap({ line($0.replacing(/<[^<>]*>/, with: " ")) }) else {
-            return nil
-        }
+        guard
+            let title = named.flatMap(Conversation.title(from:))
+                ?? prompt.flatMap({ Conversation.title(from: $0.replacing(/<[^<>]*>/, with: " ")) })
+        else { return nil }
         return Conversation(agent: .claude, session: session, folder: folder, title: title, modified: modified)
     }
 
@@ -119,15 +108,5 @@ public struct ClaudeHistory: Sendable {
             return nil
         }
         return (head, tail)
-    }
-
-    /// The first line of `text` with any text, cut to `titleLimit`.
-    private static func line(_ text: String) -> String? {
-        let line = text.split(whereSeparator: \.isNewline)
-            .lazy
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty }
-        guard let line else { return nil }
-        return line.count <= titleLimit ? line : line.prefix(titleLimit - 1) + "…"
     }
 }

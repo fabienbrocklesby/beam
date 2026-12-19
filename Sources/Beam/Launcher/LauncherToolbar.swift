@@ -2,19 +2,22 @@ import AppKit
 import BeamCore
 
 /// The title bar: the sidebar toggle, then at the trailing end a button
-/// showing the Agents menu while an update waits, and a segmented control
-/// with a segment for each installed agent and one for a plain shell, less
-/// those the user hid. Reports which entry was clicked; the window
-/// controller opens it.
+/// showing the Agents menu while an update waits, a button listing past
+/// conversations while an agent that keeps them is installed, and a
+/// segmented control with a segment for each installed agent and one for a
+/// plain shell, less those the user hid. Reports which was clicked; the
+/// window controller acts on it.
 final class LauncherToolbar: NSObject, NSToolbarDelegate {
     private static let leading: [NSToolbarItem.Identifier] = [
         .toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace,
     ]
     private static let updatesIdentifier = NSToolbarItem.Identifier("Agent Updates")
+    private static let historyIdentifier = NSToolbarItem.Identifier("Past Conversations")
     private static let launchersIdentifier = NSToolbarItem.Identifier("Launchers")
 
     let toolbar = NSToolbar(identifier: "Main")
     var onLaunch: ((LauncherEntry) -> Void)?
+    var onHistory: (() -> Void)?
     /// What the update button opens.
     var updatesMenu = NSMenu()
     private var installed: Set<Agent> = []
@@ -74,12 +77,17 @@ final class LauncherToolbar: NSObject, NSToolbarDelegate {
 
     private var shownIdentifiers: [NSToolbarItem.Identifier] {
         Self.leading + (updates > 0 ? [Self.updatesIdentifier] : [])
+            + (installed.contains(where: \.listsConversations) ? [Self.historyIdentifier] : [])
             + (shown.isEmpty ? [] : [Self.launchersIdentifier])
     }
 
     @objc private func launch(_ sender: NSToolbarItemGroup) {
         guard grouped.indices.contains(sender.selectedIndex) else { return }
         onLaunch?(grouped[sender.selectedIndex])
+    }
+
+    @objc private func showHistory(_ sender: NSToolbarItem) {
+        onHistory?()
     }
 
     // MARK: NSToolbarDelegate
@@ -89,7 +97,7 @@ final class LauncherToolbar: NSObject, NSToolbarDelegate {
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        Self.leading + [Self.updatesIdentifier, Self.launchersIdentifier]
+        Self.leading + [Self.updatesIdentifier, Self.historyIdentifier, Self.launchersIdentifier]
     }
 
     func toolbar(
@@ -103,6 +111,17 @@ final class LauncherToolbar: NSObject, NSToolbarDelegate {
             item.label = "Updates"
             item.isBordered = true
             item.toolTip = "Update the agent CLIs that have a newer version"
+            return item
+        }
+        if identifier == Self.historyIdentifier {
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.image = NSImage(
+                systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "Past Conversations")
+            item.label = "Past Conversations"
+            item.isBordered = true
+            item.toolTip = "Resume a past conversation in this workspace's folder"
+            item.target = self
+            item.action = #selector(showHistory(_:))
             return item
         }
         guard identifier == Self.launchersIdentifier else { return nil }

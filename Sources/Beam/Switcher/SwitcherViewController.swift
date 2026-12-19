@@ -25,9 +25,14 @@ final class SwitcherViewController: NSViewController, NSTextFieldDelegate, NSTab
         let symbol: String
 
         /// What the query is matched against: the title, and a pane's
-        /// workspace after it, so typing a workspace's name finds its agents.
+        /// workspace after it, so typing a workspace's name finds its agents,
+        /// or a conversation's agent, so typing "codex" finds Codex's.
         var searchText: String {
-            if case .pane = target { "\(title) \(detail)" } else { title }
+            switch target {
+            case .pane: "\(title) \(detail)"
+            case .conversation(let conversation): "\(title) \(conversation.agent.name)"
+            case .workspace, .launch: title
+            }
         }
     }
 

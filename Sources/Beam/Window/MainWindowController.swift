@@ -106,6 +106,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             self?.window?.makeFirstResponder(self?.focusedPane?.responder)
         }
         launcher.onLaunch = { [weak self] entry in self?.open(entry) }
+        launcher.onHistory = { [weak self] in self?.showConversations(nil) }
         launcher.show(installed: installedAgents.agents)
         installedAgents.onChange = { [weak self] in
             guard let self else { return }

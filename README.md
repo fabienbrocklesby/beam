@@ -50,10 +50,10 @@ every pane comes back when Beam opens again.
   and scrollback. Beam > Quit and End Sessions stops them all. After the Mac
   restarts, each pane that was running an agent resumes its conversation,
   whether Beam started the agent or you typed it.
-- **Past conversations.** Cmd+Y lists the Claude Code conversations kept for
-  the workspace's folder and the folders inside it, newest first. Type to
-  filter, and Return opens one in a new pane, or shows the pane it is
-  already open in.
+- **Past conversations.** Cmd+Y, or the clock in the title bar, lists the
+  Claude Code, Codex and Antigravity conversations kept for the workspace's
+  folder and the folders inside it, newest first. Type to filter, and Return
+  opens one in a new pane, or shows the pane it is already open in.
 - **Your launchers.** View > Title Bar Launchers picks which agents get a
   button in the title bar. The Shell menu and Cmd+P still offer them all.
 - **Agent updates.** The Agents menu shows each agent's installed and latest

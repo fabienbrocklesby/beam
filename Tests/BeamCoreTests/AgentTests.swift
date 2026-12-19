@@ -62,3 +62,17 @@ struct AgentTests {
         #expect(Agent.claude.location(onPath: "", isExecutable: executables.contains) == nil)
     }
 }
+
+struct AgentHistoryTests {
+    /// Gemini's CLI cannot resume a conversation by its ID, and Kimi's keeps
+    /// none Beam reads.
+    @Test func claudeCodexAndAntigravityListTheirConversations() {
+        #expect(Agent.allCases.filter(\.listsConversations) == [.claude, .codex, .antigravity])
+    }
+
+    @Test func everyAgentThatListsConversationsCanResumeOne() {
+        for agent in Agent.allCases where agent.listsConversations {
+            #expect(agent.resumeCommand(session: "abc") != nil)
+        }
+    }
+}

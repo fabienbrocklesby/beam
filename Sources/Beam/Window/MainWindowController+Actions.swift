@@ -333,7 +333,7 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(openLauncherEntry(_:)):
             return (menuItem.representedObject as? LauncherEntry).map(canOpen) ?? false
         case #selector(showConversations(_:)):
-            return canOpen(.agent(.claude))
+            return store.selectedWorkspace != nil && installedAgents.agents.contains(where: \.listsConversations)
         case #selector(toggleLauncherShown(_:)):
             guard let entry = menuItem.representedObject as? LauncherEntry else { return false }
             menuItem.state = store.hiddenLaunchers.contains(entry) ? .off : .on
