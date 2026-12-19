@@ -2,19 +2,25 @@ import Foundation
 
 /// A coding agent CLI the launcher can start in a pane.
 public enum Agent: String, CaseIterable, Codable, Sendable {
-    case claude, codex, gemini, kimi
+    case claude, codex, gemini, antigravity, kimi
 
     public var name: String {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
         case .gemini: "Gemini"
+        case .antigravity: "Antigravity"
         case .kimi: "Kimi"
         }
     }
 
     /// The program's name on `PATH`, which on its own starts a new session.
-    public var command: String { rawValue }
+    public var command: String {
+        switch self {
+        case .antigravity: "agy"
+        case .claude, .codex, .gemini, .kimi: rawValue
+        }
+    }
 
     /// Picks up the agent's most recent session in the current directory.
     public var resumeCommand: String {
@@ -22,21 +28,26 @@ public enum Agent: String, CaseIterable, Codable, Sendable {
         case .claude: "claude --continue"
         case .codex: "codex resume --last"
         case .gemini: "gemini --resume"
+        case .antigravity: "agy --continue"
         case .kimi: "kimi --continue"
         }
     }
 
     /// The agent `command` runs, judged by its first word.
     public init?(command: String) {
-        guard let program = command.split(separator: " ", maxSplits: 1).first else { return nil }
-        self.init(rawValue: String(program))
+        guard let program = command.split(separator: " ", maxSplits: 1).first,
+            let agent = Agent.allCases.first(where: { $0.command == program })
+        else { return nil }
+        self = agent
     }
 
-    /// Picks up exactly `session`, for the agents whose hooks report one.
+    /// Picks up exactly `session`, for the agents that take one: Claude and
+    /// Codex, whose hooks report it, and Antigravity.
     public func resumeCommand(session: String) -> String? {
         switch self {
         case .claude: "claude --resume \(Shell.escape(session))"
         case .codex: "codex resume \(Shell.escape(session))"
+        case .antigravity: "agy --conversation \(Shell.escape(session))"
         case .gemini, .kimi: nil
         }
     }

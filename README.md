@@ -11,9 +11,9 @@ A native macOS terminal for running coding agents. Swift and AppKit on top of
 [libghostty](https://github.com/ghostty-org/ghostty), and nothing else: no
 browser, no web views, no bundled runtimes.
 
-Run Claude Code, Codex, Gemini and Kimi side by side, one workspace per
-project. Quit whenever you like: the agents keep working, and every pane comes
-back when Beam opens again.
+Run Claude Code, Codex, Gemini, Antigravity and Kimi side by side, one
+workspace per project. Quit whenever you like: the agents keep working, and
+every pane comes back when Beam opens again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.png">
@@ -142,8 +142,8 @@ details.
 
 ## Known limits
 
-- Agent state covers Claude Code and Codex. Gemini and Kimi launch and update
-  but report no state yet.
+- Agent state covers Claude Code and Codex. Gemini, Antigravity and Kimi
+  launch and update but report no state yet.
 - An agent you type yourself reports its state in zsh. In bash or fish, in a
   second shell started inside the pane, or behind your own `claude` or `codex`
   function, it reports nothing unless you pass it the hooks:

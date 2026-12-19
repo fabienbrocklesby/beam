@@ -36,7 +36,7 @@ public struct AgentHooks: Equatable, Sendable {
         switch Agent(command: command) {
         case .claude: arguments = #"--settings "$BEAM_CLAUDE_SETTINGS""#
         case .codex: arguments = #"-c "$BEAM_CODEX_HOOKS""#
-        case .gemini, .kimi, nil: return command
+        case .gemini, .antigravity, .kimi, nil: return command
         }
         let words = command.split(separator: " ", maxSplits: 1)
         return ([words[0], Substring(arguments)] + words.dropFirst()).joined(separator: " ")

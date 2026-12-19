@@ -22,6 +22,7 @@ struct AgentHooksTests {
     @Test func otherCommandsAreTypedAsTheyAre() {
         #expect(hooks.typed("gemini --resume") == "gemini --resume")
         #expect(hooks.typed("kimi") == "kimi")
+        #expect(hooks.typed("agy --continue") == "agy --continue")
         #expect(hooks.typed("npm run dev") == "npm run dev")
         #expect(hooks.typed("claudette") == "claudette")
     }

@@ -3,13 +3,14 @@ import Testing
 
 struct AgentTests {
     @Test func eachAgentStartsANewSessionWithItsOwnProgram() {
-        #expect(Agent.allCases.map(\.command) == ["claude", "codex", "gemini", "kimi"])
+        #expect(Agent.allCases.map(\.command) == ["claude", "codex", "gemini", "agy", "kimi"])
     }
 
     @Test func resumingAnAgentPicksUpItsLastSessionInTheFolder() {
         #expect(Agent.resuming("claude") == "claude --continue")
         #expect(Agent.resuming("codex") == "codex resume --last")
         #expect(Agent.resuming("gemini") == "gemini --resume")
+        #expect(Agent.resuming("agy") == "agy --continue")
         #expect(Agent.resuming("kimi") == "kimi --continue")
     }
 
@@ -23,6 +24,7 @@ struct AgentTests {
         #expect(Agent.resuming("claude", session: "00893aaf-19fa") == "claude --resume 00893aaf-19fa")
         #expect(Agent.resuming("claude --resume old", session: "new") == "claude --resume new")
         #expect(Agent.resuming("codex", session: "11111111-2222") == "codex resume 11111111-2222")
+        #expect(Agent.resuming("agy", session: "9cab848f-7145") == "agy --conversation 9cab848f-7145")
         #expect(Agent.resuming("claude", session: nil) == "claude --continue")
         #expect(Agent.resuming("npm run dev", session: "abc") == "npm run dev")
     }
@@ -42,6 +44,8 @@ struct AgentTests {
     @Test func anAgentIsKnownByItsCommandsFirstWord() {
         #expect(Agent(command: "codex resume --last") == .codex)
         #expect(Agent(command: "kimi") == .kimi)
+        #expect(Agent(command: "agy --continue") == .antigravity)
+        #expect(Agent(command: "antigravity") == nil)
         #expect(Agent(command: "claudette --continue") == nil)
         #expect(Agent(command: "") == nil)
     }
