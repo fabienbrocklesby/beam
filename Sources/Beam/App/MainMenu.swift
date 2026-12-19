@@ -1,4 +1,5 @@
 import AppKit
+import BeamCore
 
 /// The menu bar. Terminal items run a Ghostty keybinding action on the
 /// focused pane, so a click and its key take one path, and each shows the key
@@ -104,6 +105,15 @@ enum MainMenu {
         view.addItem(
             withTitle: "Show File Previews", action: #selector(MainWindowController.toggleShowsPreviews(_:)),
             keyEquivalent: "")
+        // Checked for each launcher the title bar shows.
+        let launchers = NSMenu(title: "Title Bar Launchers")
+        for entry in LauncherEntry.all {
+            let item = NSMenuItem(
+                title: entry.name, action: #selector(MainWindowController.toggleLauncherShown(_:)), keyEquivalent: "")
+            item.representedObject = entry
+            launchers.addItem(item)
+        }
+        view.addItem(withTitle: launchers.title, action: nil, keyEquivalent: "").submenu = launchers
 
         let window = NSMenu(title: "Window")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

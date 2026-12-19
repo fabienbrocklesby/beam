@@ -54,6 +54,8 @@ every pane comes back when Beam opens again.
   the workspace's folder and the folders inside it, newest first. Type to
   filter, and Return opens one in a new pane, or shows the pane it is
   already open in.
+- **Your launchers.** View > Title Bar Launchers picks which agents get a
+  button in the title bar. The Shell menu and Cmd+P still offer them all.
 - **Agent updates.** The Agents menu shows each agent's installed and latest
   version and how it was installed (Homebrew, mise, npm, uv or its own
   installer), and updates it in one click.

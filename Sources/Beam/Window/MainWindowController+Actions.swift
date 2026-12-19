@@ -180,6 +180,13 @@ extension MainWindowController: NSMenuItemValidation {
         open(entry)
     }
 
+    /// View > Title Bar Launchers: shows or hides the title bar's launcher
+    /// for the `LauncherEntry` in the item's `representedObject`.
+    @objc func toggleLauncherShown(_ sender: NSMenuItem) {
+        guard let entry = sender.representedObject as? LauncherEntry else { return }
+        update { $0.hiddenLaunchers.formSymmetricDifference([entry]) }
+    }
+
     /// Runs the Ghostty keybinding action in the item's `representedObject`
     /// on the focused pane, the same path its key takes. A document has no
     /// surface to run it, so Beam acts on it itself.
@@ -327,6 +334,10 @@ extension MainWindowController: NSMenuItemValidation {
             return (menuItem.representedObject as? LauncherEntry).map(canOpen) ?? false
         case #selector(showConversations(_:)):
             return canOpen(.agent(.claude))
+        case #selector(toggleLauncherShown(_:)):
+            guard let entry = menuItem.representedObject as? LauncherEntry else { return false }
+            menuItem.state = store.hiddenLaunchers.contains(entry) ? .off : .on
+            return true
         case #selector(goToNextAgentNeedingUser(_:)):
             return nextAgentNeedingUser != nil
         case #selector(updateAgent(_:)), #selector(updateAllAgents(_:)):

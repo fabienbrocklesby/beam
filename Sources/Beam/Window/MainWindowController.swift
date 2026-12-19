@@ -86,6 +86,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         split.addSplitViewItem(sidebarItem)
         split.addSplitViewItem(NSSplitViewItem(viewController: contentController))
         window.contentViewController = split
+        // Before the title bar is made, so it is made once as the user left it.
+        launcher.show(hidden: restored.hiddenLaunchers)
         window.toolbar = launcher.toolbar
         window.toolbarStyle = .unifiedCompact
         // The title bar takes the terminal's background, so it reads as the
@@ -208,6 +210,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 self?.showSidebar()
             }
         }
+
+        launcher.show(hidden: store.hiddenLaunchers)
 
         guard let selected = store.selectedWorkspace else {
             // Nothing is open: the window goes, and with it the app.

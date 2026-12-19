@@ -3,8 +3,9 @@ import BeamCore
 
 /// The title bar: the sidebar toggle, then at the trailing end a button
 /// showing the Agents menu while an update waits, and a segmented control
-/// with a segment for each installed agent and one for a plain shell.
-/// Reports which entry was clicked; the window controller opens it.
+/// with a segment for each installed agent and one for a plain shell, less
+/// those the user hid. Reports which entry was clicked; the window
+/// controller opens it.
 final class LauncherToolbar: NSObject, NSToolbarDelegate {
     private static let leading: [NSToolbarItem.Identifier] = [
         .toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace,
@@ -17,6 +18,7 @@ final class LauncherToolbar: NSObject, NSToolbarDelegate {
     /// What the update button opens.
     var updatesMenu = NSMenu()
     private var installed: Set<Agent> = []
+    private var hidden: Set<LauncherEntry> = []
     private var updates = 0
     /// The entries the toolbar's launcher segments stand for, in order.
     private var grouped: [LauncherEntry] = []
@@ -32,6 +34,12 @@ final class LauncherToolbar: NSObject, NSToolbarDelegate {
     /// by rebuilding the control.
     func show(installed: Set<Agent>) {
         self.installed = installed
+        reconcile()
+    }
+
+    /// Leaves out a segment for each entry in `hidden`.
+    func show(hidden: Set<LauncherEntry>) {
+        self.hidden = hidden
         reconcile()
     }
 
@@ -58,13 +66,15 @@ final class LauncherToolbar: NSObject, NSToolbarDelegate {
 
     private var shown: [LauncherEntry] {
         LauncherEntry.all.filter { entry in
+            guard !hidden.contains(entry) else { return false }
             guard case .agent(let agent) = entry else { return true }
             return installed.contains(agent)
         }
     }
 
     private var shownIdentifiers: [NSToolbarItem.Identifier] {
-        Self.leading + (updates > 0 ? [Self.updatesIdentifier] : []) + [Self.launchersIdentifier]
+        Self.leading + (updates > 0 ? [Self.updatesIdentifier] : [])
+            + (shown.isEmpty ? [] : [Self.launchersIdentifier])
     }
 
     @objc private func launch(_ sender: NSToolbarItemGroup) {

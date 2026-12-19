@@ -16,20 +16,38 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
     /// Whether panes show a tray of the files an agent's reply named. Off
     /// until the user turns it on.
     public var showsPreviews = false
+    /// The launchers the title bar leaves out. The Shell menu and the
+    /// switcher still offer them.
+    public var hiddenLaunchers: Set<LauncherEntry> = []
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case workspaces, selection, showsArchived, showsPreviews
+        case workspaces, selection, showsArchived, showsPreviews, hiddenLaunchers
     }
 
-    /// Files from Beam 0.1 have no `showsPreviews`.
+    /// Files from Beam 0.1 have no `showsPreviews`, and older ones no
+    /// `hiddenLaunchers`. A launcher this Beam does not know, which a newer
+    /// one may have saved, is dropped rather than failing the whole file.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         workspaces = try container.decode([Workspace].self, forKey: .workspaces)
         selection = try container.decodeIfPresent(Workspace.ID.self, forKey: .selection)
         showsArchived = try container.decode(Bool.self, forKey: .showsArchived)
         showsPreviews = try container.decodeIfPresent(Bool.self, forKey: .showsPreviews) ?? false
+        let hidden = try container.decodeIfPresent([String].self, forKey: .hiddenLaunchers) ?? []
+        hiddenLaunchers = Set(hidden.compactMap(LauncherEntry.init(rawValue:)))
+    }
+
+    /// Hidden launchers by name, sorted so saving the same store writes the
+    /// same file.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(workspaces, forKey: .workspaces)
+        try container.encodeIfPresent(selection, forKey: .selection)
+        try container.encode(showsArchived, forKey: .showsArchived)
+        try container.encode(showsPreviews, forKey: .showsPreviews)
+        try container.encode(hiddenLaunchers.map(\.rawValue).sorted(), forKey: .hiddenLaunchers)
     }
 
     public func workspace(_ id: Workspace.ID) -> Workspace? {

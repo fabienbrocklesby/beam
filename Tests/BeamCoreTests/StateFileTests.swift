@@ -67,4 +67,35 @@ struct StateFileTests {
         try file.save(changed)
         #expect(try file.load()?.showsPreviews == true)
     }
+
+    /// A file from before launchers could be hidden shows them all.
+    @Test func aFileWithNoHiddenLaunchersHidesNone() throws {
+        let store = makeStore()
+        try file.save(store)
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? [String: Any])
+        var saved = try #require(json["store"] as? [String: Any])
+        #expect(saved.removeValue(forKey: "hiddenLaunchers") as? [String] == [])
+        json["store"] = saved
+        try JSONSerialization.data(withJSONObject: json).write(to: file.url)
+        #expect(try file.load()?.hiddenLaunchers == [])
+    }
+
+    @Test func hiddenLaunchersLoadBack() throws {
+        var store = makeStore()
+        store.hiddenLaunchers = [.agent(.gemini), .shell]
+        try file.save(store)
+        #expect(try file.load()?.hiddenLaunchers == [.agent(.gemini), .shell])
+    }
+
+    /// One a newer Beam knew, or one since taken out, is no reason to lose
+    /// the workspaces.
+    @Test func aHiddenLauncherThisBeamDoesNotKnowIsDropped() throws {
+        try file.save(makeStore())
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? [String: Any])
+        var saved = try #require(json["store"] as? [String: Any])
+        saved["hiddenLaunchers"] = ["gemini", "someday"]
+        json["store"] = saved
+        try JSONSerialization.data(withJSONObject: json).write(to: file.url)
+        #expect(try file.load()?.hiddenLaunchers == [.agent(.gemini)])
+    }
 }
