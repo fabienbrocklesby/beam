@@ -219,7 +219,7 @@ public final class HostLink {
             }
         case .ended(let pane):
             sessions.removeAll { $0.pane == pane }
-        case .report, .host, .agents, .folders, .listing, .screen:
+        case .report, .host, .agents, .folders, .listing, .screen, .confirm, .confirmed:
             return
         }
         self.sessions = sessions

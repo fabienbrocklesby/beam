@@ -16,10 +16,14 @@ struct ControlMessageTests {
         let colors = TerminalColors(
             foreground: TerminalColors.Color(red: 220, green: 221, blue: 222),
             background: TerminalColors.Color(red: 10, green: 11, blue: 12))
+        let question = DelegateQuestion(
+            pane: pane, agent: .codex, delegation: Delegation(caller: PaneID(), kind: .ask, depth: 1),
+            prompt: "Review the diff")
         let requests = [
             ControlRequest.list, .end(pane: pane), .endAll, .watch, .create(create), .create(shell), .claim(pane: pane),
             .colors(colors), .host, .agents, .folders, .listing(folder: "/Users/me/Code"),
             .paste(pane: pane, text: "And the tests?\n\tAll of them."), .screen(pane: pane, rows: 60),
+            .confirm(question), .confirms, .decide(pane: pane, allowed: true),
         ]
         for request in requests {
             let frame = try DaemonFrame(.control, encoding: request)
@@ -52,6 +56,12 @@ struct ControlMessageTests {
             .listing(folder: "/Users/me/Gone", subfolders: nil),
             .screen(pane: pane, text: "> Review the diff\n\nTwo problems."),
             .screen(pane: pane, text: nil),
+            .confirm(
+                DelegateQuestion(
+                    pane: pane, agent: .claude, delegation: Delegation(caller: PaneID(), kind: .handoff, depth: 2),
+                    prompt: "Finish the release")),
+            .confirmed(pane: pane, answer: .allowed), .confirmed(pane: pane, answer: .declined),
+            .confirmed(pane: pane, answer: .unavailable), .confirmed(pane: pane, answer: .withdrawn),
         ]
         for event in events {
             let frame = try DaemonFrame(.control, encoding: event)

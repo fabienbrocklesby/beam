@@ -13,6 +13,7 @@ import Testing
 struct DaemonTests {
     private let mac = WindowSize(columns: 80, rows: 24, width: 800, height: 480)
     private let phone = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
+    private let askedByClaude = Delegation(caller: Pane.ID(), kind: .ask, depth: 1)
 
     /// A beamd under test, and what its clients need to reach it.
     @MainActor
@@ -250,7 +251,9 @@ struct DaemonTests {
             await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
             #expect(
                 beam.controlEvents.first
-                    == .sessions([], supports: [.watch, .create, .claim, .colors, .view, .delegation, .paste, .screen]))
+                    == .sessions(
+                        [], supports: [.watch, .create, .claim, .colors, .view, .delegation, .paste, .screen, .confirm])
+            )
         }
     }
 
@@ -529,6 +532,99 @@ struct DaemonTests {
             }
             #expect(try #require(await listing(of: id, on: beam)).takenOver == nil)
             #expect(!pane.isClosed)
+        }
+    }
+
+    // MARK: Asking the user
+
+    /// What an agent's helper asks before it starts a delegate.
+    private func question(for pane: Pane.ID) -> DelegateQuestion {
+        DelegateQuestion(pane: pane, agent: .codex, delegation: askedByClaude, prompt: "Review the diff")
+    }
+
+    /// Beam's connection, which asks the user, once beamd has taken that.
+    private func confirmingBeam(_ beamd: Beamd) async throws -> Peer {
+        let beam = try beamd.control()
+        try beam.send(.confirms)
+        try beam.send(.list)
+        await beam.wait(for: "beamd's second answer") { sessions(in: beam, answer: 1) != nil }
+        return beam
+    }
+
+    @Test func aQuestionWithNobodyToAskIsAnsweredAtOnce() async throws {
+        try await withDaemon { beamd in
+            let agent = try beamd.control()
+            let pane = Pane.ID()
+            try agent.send(.confirm(question(for: pane)))
+            await agent.wait(for: "the answer") {
+                agent.controlEvents.contains(.confirmed(pane: pane, answer: .unavailable))
+            }
+        }
+    }
+
+    @Test func beamAsksTheUserAndTheAgentHearsTheAnswer() async throws {
+        try await withDaemon { beamd in
+            let beam = try await confirmingBeam(beamd)
+            let agent = try beamd.control()
+            let allowed = Pane.ID()
+            let declined = Pane.ID()
+            try agent.send(.confirm(question(for: allowed)))
+            try agent.send(.confirm(question(for: declined)))
+            guard
+                await beam.wait(
+                    for: "both questions",
+                    until: {
+                        beam.controlEvents.contains(.confirm(question(for: allowed)))
+                            && beam.controlEvents.contains(.confirm(question(for: declined)))
+                    })
+            else { return }
+
+            // Only Beam answers for the user.
+            let other = try beamd.control()
+            try other.send(.decide(pane: declined, allowed: true))
+            try beam.send(.decide(pane: allowed, allowed: true))
+            try beam.send(.decide(pane: declined, allowed: false))
+            await agent.wait(for: "both answers") {
+                agent.controlEvents.contains(.confirmed(pane: allowed, answer: .allowed))
+                    && agent.controlEvents.contains(.confirmed(pane: declined, answer: .declined))
+            }
+            #expect(!agent.controlEvents.contains(.confirmed(pane: declined, answer: .allowed)))
+        }
+    }
+
+    // The agent's call was cancelled, or ran out of time: Beam puts the
+    // question away.
+    @Test func aQuestionWhoseAgentHangsUpIsWithdrawn() async throws {
+        try await withDaemon { beamd in
+            let beam = try await confirmingBeam(beamd)
+            let agent = try beamd.control()
+            let pane = Pane.ID()
+            try agent.send(.confirm(question(for: pane)))
+            guard
+                await beam.wait(
+                    for: "the question", until: { beam.controlEvents.contains(.confirm(question(for: pane))) })
+            else { return }
+            agent.close()
+            await beam.wait(for: "the question withdrawn") {
+                beam.controlEvents.contains(.confirmed(pane: pane, answer: .withdrawn))
+            }
+        }
+    }
+
+    @Test func aQuestionBeamQuitsOnIsLeftUnanswerable() async throws {
+        try await withDaemon { beamd in
+            let beam = try await confirmingBeam(beamd)
+            let agent = try beamd.control()
+            let pane = Pane.ID()
+            try agent.send(.confirm(question(for: pane)))
+            guard
+                await beam.wait(
+                    for: "the question", until: { beam.controlEvents.contains(.confirm(question(for: pane))) })
+            else { return }
+            beam.close()
+            await agent.wait(for: "the answer") {
+                agent.controlEvents.contains(.confirmed(pane: pane, answer: .unavailable))
+            }
         }
     }
 

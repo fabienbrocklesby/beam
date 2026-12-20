@@ -72,8 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .host, .agents, .folders, .listing:
             // beam-serve's answers to a device, which beamd never sends.
             break
-        case .screen:
-            // The answer to a request Beam never sends.
+        case .screen, .confirm, .confirmed:
+            // Sent only for requests Beam does not make yet.
             break
         }
     }

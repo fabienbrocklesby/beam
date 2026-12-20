@@ -90,7 +90,7 @@ final class RemoteControl {
             daemon?.send(frame.bytes)
         case .create(let create):
             send(.create(setup.create(create, socket: path)))
-        case .end, .endAll, .claim, .colors, .paste, .screen:
+        case .end, .endAll, .claim, .colors, .paste, .screen, .confirm, .confirms, .decide:
             daemon?.send(frame.bytes)
         }
     }
@@ -117,8 +117,9 @@ final class RemoteControl {
         case .list, .end: true
         case .watch, .create, .claim: request.isSupported(by: supports)
         case .endAll, .colors: false
-        // What an agent asks of its delegate, never a device.
-        case .paste, .screen: false
+        // What an agent asks of its delegate, and Beam of the user, never
+        // a device.
+        case .paste, .screen, .confirm, .confirms, .decide: false
         case .host, .agents, .folders, .listing: true
         }
     }
@@ -190,8 +191,8 @@ final class RemoteControl {
         case .host, .agents, .folders, .listing:
             Logger.serve.error("closing beamd's control connection, which sent what only beam-serve answers")
             daemon?.close()
-        case .screen:
-            // The answer to a request beam-serve never sends.
+        case .screen, .confirm, .confirmed:
+            // Sent only for requests beam-serve never makes.
             break
         }
     }

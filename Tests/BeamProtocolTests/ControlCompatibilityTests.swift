@@ -187,6 +187,7 @@ struct ControlCompatibilityTests {
         let added = [
             ControlRequest.watch, .create(create), .claim(pane: pane), .colors(colors), .host, .agents, .folders,
             .listing(folder: "/Users/me"), .paste(pane: pane, text: "And the tests?"), .screen(pane: pane, rows: 60),
+            .confirms, .decide(pane: pane, allowed: false),
         ]
         for request in added {
             #expect(throws: (any Error).self) { try recode(request, as: FirstRequest.self) }
@@ -229,6 +230,25 @@ struct ControlCompatibilityTests {
         let requests = [ControlRequest.paste(pane: pane, text: "And the tests?"), .screen(pane: pane, rows: 60)]
         #expect(try decode([ControlRequest].self, from: json) == requests)
         #expect(requests.map(\.feature) == [.paste, .screen])
+    }
+
+    // Beam asks the user before an agent starts another, and a helper newer
+    // than beamd, or a Beam older, must never be sent what it cannot read.
+    @Test func askingTheUserIsReadFromItsJSON() throws {
+        let pane = try pane()
+        let json = """
+            [{"confirm":{"_0":{"pane":"\(id)","agent":"codex",\
+            "delegation":{"caller":"\(id)","kind":"ask","depth":1},"prompt":"Review the diff"}}},\
+            {"confirms":{}},{"decide":{"pane":"\(id)","allowed":true}}]
+            """
+        let question = DelegateQuestion(
+            pane: pane, agent: .codex, delegation: Delegation(caller: pane, kind: .ask, depth: 1),
+            prompt: "Review the diff")
+        let requests = [ControlRequest.confirm(question), .confirms, .decide(pane: pane, allowed: true)]
+        #expect(try decode([ControlRequest].self, from: json) == requests)
+        #expect(requests.map(\.feature) == [.confirm, .confirm, .confirm])
+        let answer = #"{"confirmed":{"pane":"\#(id)","answer":"unavailable"}}"#
+        #expect(try decode(ControlEvent.self, from: answer) == .confirmed(pane: pane, answer: .unavailable))
     }
 
     // Beam's theme, for a program that asks its terminal's colours while no

@@ -95,4 +95,9 @@ public enum ControlEvent: Codable, Equatable, Sendable {
     /// The answer to `ControlRequest.screen`. Nil when the pane has no
     /// session.
     case screen(pane: PaneID, text: String?)
+    /// To the connection that `confirms`: ask the user.
+    case confirm(DelegateQuestion)
+    /// The answer about the delegate for `pane`, to the agent that asked.
+    /// To Beam, `withdrawn`: the question is no longer asked.
+    case confirmed(pane: PaneID, answer: DelegateQuestion.Answer)
 }

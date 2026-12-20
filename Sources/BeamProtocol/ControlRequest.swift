@@ -30,6 +30,9 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         public static let delegation = Feature(rawValue: "delegation")
         public static let paste = Feature(rawValue: "paste")
         public static let screen = Feature(rawValue: "screen")
+        /// `confirm`, `confirms` and `decide`: asking the user before an
+        /// agent starts another.
+        public static let confirm = Feature(rawValue: "confirm")
     }
 
     /// What a session made with nobody attached starts with: what
@@ -106,6 +109,15 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// The last `rows` lines of the pane's screen and the scrollback above
     /// it, as plain text, answered with `ControlEvent.screen`.
     case screen(pane: PaneID, rows: Int)
+    /// Asks the user, through the connection that `confirms`, whether an
+    /// agent may start the delegate. Answered with `ControlEvent.confirmed`,
+    /// at once when no connection confirms.
+    case confirm(DelegateQuestion)
+    /// From Beam: this connection asks the user about each delegate an
+    /// agent wants, and is sent `ControlEvent.confirm` for it.
+    case confirms
+    /// From Beam: the user's answer about the delegate for `pane`.
+    case decide(pane: PaneID, allowed: Bool)
 
     /// What a beamd must name before it is sent this request. Nil for the
     /// first three, which every beamd takes.
@@ -122,6 +134,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         case .listing: .listing
         case .paste: .paste
         case .screen: .screen
+        case .confirm, .confirms, .decide: .confirm
         }
     }
 

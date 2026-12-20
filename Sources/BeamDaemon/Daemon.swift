@@ -11,7 +11,7 @@ final class Daemon {
     /// What this beamd takes beyond the first three requests, which it names
     /// in each `sessions` answer.
     private static let features: Set<ControlRequest.Feature> = [
-        .watch, .create, .claim, .colors, .view, .delegation, .paste, .screen,
+        .watch, .create, .claim, .colors, .view, .delegation, .paste, .screen, .confirm,
     ]
 
     /// A session, and what only beamd knows of it.
@@ -52,6 +52,12 @@ final class Daemon {
     /// Connections that have not yet said what they are for, by descriptor.
     private var connections: [Int32: DaemonConnection] = [:]
     private var controls: [ObjectIdentifier: Control] = [:]
+    /// The control connection that asks the user before an agent starts
+    /// another: Beam's, once it has said so.
+    private var confirmer: ObjectIdentifier?
+    /// Questions for the user not yet answered: the connection that asked,
+    /// by the pane its delegate would run in.
+    private var questions: [Pane.ID: ObjectIdentifier] = [:]
     /// Viewers of sessions that have ended, each kept until it has taken the
     /// last of what it was sent, so beamd does not go from under one.
     private var leaving: [ObjectIdentifier: DaemonConnection] = [:]
@@ -311,6 +317,7 @@ final class Daemon {
         }
         connection.onClose = { [weak self] in
             self?.controls[id] = nil
+            self?.settleQuestions(of: id)
             self?.checkIdle()
         }
         connection.onDrain = { [weak self] in self?.catchUp(id) }
@@ -346,9 +353,48 @@ final class Daemon {
             sessions[pane]?.session.paste(text)
         case .screen(let pane, let rows):
             send(.screen(pane: pane, text: sessions[pane]?.session.screen(rows: rows)), to: [connection])
+        case .confirms:
+            confirmer = ObjectIdentifier(connection)
+        case .confirm(let question):
+            ask(question, for: connection)
+        case .decide(let pane, let allowed):
+            guard ObjectIdentifier(connection) == confirmer, let asker = questions.removeValue(forKey: pane),
+                let agent = controls[asker]?.connection
+            else { return }
+            send(.confirmed(pane: pane, answer: allowed ? .allowed : .declined), to: [agent])
         case .host, .agents, .folders, .listing:
             Logger.daemon.error("closing a control connection that asked what only beam-serve answers")
             connection.close()
+        }
+    }
+
+    /// Puts an agent's question to Beam, which asks the user, or answers it
+    /// at once when no Beam that asks is connected.
+    private func ask(_ question: DelegateQuestion, for agent: DaemonConnection) {
+        guard let confirmer, let beam = controls[confirmer]?.connection else {
+            send(.confirmed(pane: question.pane, answer: .unavailable), to: [agent])
+            return
+        }
+        questions[question.pane] = ObjectIdentifier(agent)
+        send(.confirm(question), to: [beam])
+    }
+
+    /// A control connection has gone. Beam's leaves every question open
+    /// unanswerable; an agent's withdraws the questions it asked.
+    private func settleQuestions(of id: ObjectIdentifier) {
+        if id == confirmer {
+            confirmer = nil
+            let unanswered = questions
+            questions = [:]
+            for (pane, asker) in unanswered {
+                guard let agent = controls[asker]?.connection else { continue }
+                send(.confirmed(pane: pane, answer: .unavailable), to: [agent])
+            }
+        }
+        for (pane, asker) in questions where asker == id {
+            questions[pane] = nil
+            guard let confirmer, let beam = controls[confirmer]?.connection else { continue }
+            send(.confirmed(pane: pane, answer: .withdrawn), to: [beam])
         }
     }
 
