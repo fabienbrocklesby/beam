@@ -5,6 +5,7 @@ import Foundation
 /// Codex share the event names and fields Beam reads; only Claude Code sends
 /// `Notification`, `PostToolUseFailure` and `StopFailure`. Their tools
 /// differ: Codex edits files with `apply_patch`, whose patch names them.
+/// Antigravity's hooks are its own (see `AgentHook+Antigravity`).
 public enum AgentHook {
     private struct Payload: Decodable {
         let hookEventName: String
@@ -57,7 +58,7 @@ public enum AgentHook {
     private static let messageLimit = 200
     /// Most files a report names: plenty for a reply, whatever the size of
     /// the payload.
-    private static let filesLimit = 32
+    static let filesLimit = 32
     /// Most of a delegate's reply a report carries, in bytes of UTF-8. 16a
     /// saw 14KB replies arrive whole in both agents.
     private static let replyLimit = 32 * 1024
@@ -66,8 +67,15 @@ public enum AgentHook {
     /// What `payload` from `agent` in `pane` reports, or nil for events that
     /// change nothing and for input that is not a hook payload. A
     /// `delegate`, an agent another agent asked, reports the whole reply
-    /// that ends its turn, for its caller.
-    public static func report(from payload: Data, pane: Pane.ID, agent: Agent, delegate: Bool = false) -> AgentReport? {
+    /// that ends its turn, for its caller. Antigravity's reply is in its
+    /// transcript, which `transcript` reads from the path its payload gives.
+    public static func report(
+        from payload: Data, pane: Pane.ID, agent: Agent, delegate: Bool = false,
+        transcript: (String) -> Data? = mapped
+    ) -> AgentReport? {
+        if agent == .antigravity {
+            return antigravityReport(from: payload, pane: pane, delegate: delegate, transcript: transcript)
+        }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let payload = try? decoder.decode(Payload.self, from: payload), let event = event(of: payload) else {
@@ -81,12 +89,16 @@ public enum AgentHook {
     /// A finished turn's whole reply, or for a failed one its error, cut to
     /// `replyLimit`.
     private static func reply(of payload: Payload) -> String? {
-        let text: String?
         switch payload.hookEventName {
-        case "Stop": text = payload.lastAssistantMessage
-        case "StopFailure": text = payload.lastAssistantMessage ?? payload.error
-        default: text = nil
+        case "Stop": cut(payload.lastAssistantMessage)
+        case "StopFailure": cut(payload.lastAssistantMessage ?? payload.error)
+        default: nil
         }
+    }
+
+    /// `text` as a delegate's reply: nil when empty, else cut to
+    /// `replyLimit` at a character, saying so.
+    static func cut(_ text: String?) -> String? {
         guard let text, !text.isEmpty else { return nil }
         guard text.utf8.count > replyLimit else { return text }
         var kept = ""
@@ -140,14 +152,14 @@ public enum AgentHook {
 
     /// `session` when it is made only of what session IDs are made of, so it
     /// can be typed into a shell to resume the session.
-    private static func typeable(_ session: String) -> String? {
+    static func typeable(_ session: String) -> String? {
         let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         guard !session.isEmpty, session.count <= 128, session.allSatisfy(allowed.contains) else { return nil }
         return session
     }
 
     /// The first line of `text` with any text, cut to `messageLimit`.
-    private static func summary(_ text: String) -> String? {
+    static func summary(_ text: String) -> String? {
         let line = text.split(whereSeparator: \.isNewline)
             .lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }
