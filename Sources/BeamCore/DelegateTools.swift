@@ -177,7 +177,7 @@ public struct DelegateTools {
         if let now = Self.outcome(of: session) {
             outcome = now
         } else {
-            outcome = try await follow(pane, on: link.control, before: deadline)
+            outcome = try await follow(pane, from: Self.lastState(of: session), on: link.control, before: deadline)
         }
         return Self.reply(outcome, from: session)
     }
@@ -270,7 +270,9 @@ public struct DelegateTools {
         case .ask where !wait:
             return MCPServer.Reply("Asked \(name), in a pane beside yours. Call wait with its session for the answer.")
         case .ask:
-            return Self.reply(try await follow(pane, on: link.control, before: deadline), from: started)
+            return Self.reply(
+                try await follow(pane, from: Self.lastState(of: started), on: link.control, before: deadline),
+                from: started)
         }
     }
 
@@ -359,26 +361,34 @@ public struct DelegateTools {
         }
         guard taken else { throw Refusal("\(name) has ended.") }
         guard wait else { return MCPServer.Reply("Sent to \(name). Call wait with its session for the answer.") }
-        return Self.reply(try await follow(pane, on: link.control, before: deadline), from: session)
+        // Its hook said working, which `next` took above.
+        return Self.reply(try await follow(pane, from: .working, on: link.control, before: deadline), from: session)
     }
 
     // MARK: Waiting
 
-    /// Where the delegate in `pane` gets to next, from what beamd passes on;
-    /// `working` once `deadline` passes.
+    /// Where the delegate in `pane`, last at `state`, gets to next, from what
+    /// beamd passes on; `working` once `deadline` passes.
     private func follow(
-        _ pane: Pane.ID, on control: DaemonControl, before deadline: ContinuousClock.Instant
+        _ pane: Pane.ID, from state: AgentReport.Event?, on control: DaemonControl,
+        before deadline: ContinuousClock.Instant
     ) async throws -> Outcome {
+        var state = state
         let outcome = try await control.next(before: deadline) { event -> Outcome? in
             switch event {
             case .report(let report) where report.pane == pane:
-                Self.outcome(of: report)
+                // As in AgentReports, idle ends only a turn still working:
+                // Antigravity's title command says idle as it starts, and
+                // again after each answer.
+                guard report.event != .idle || state == .working else { return nil }
+                state = report.event
+                return Self.outcome(of: report)
             case .changed(let session) where session.pane == pane && session.takenOver == true:
-                .takenOver
+                return .takenOver
             case .ended(let ended) where ended == pane:
-                .ended
+                return .ended
             default:
-                nil
+                return nil
             }
         }
         return outcome ?? .working

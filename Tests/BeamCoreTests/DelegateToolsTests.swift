@@ -252,6 +252,35 @@ struct DelegateToolsTests {
         }
     }
 
+    // Antigravity's title command says idle as it starts, before its first
+    // turn: no turn has stopped.
+    @Test func anIdleBeforeTheFirstTurnDoesNotEndTheWait() async throws {
+        let beamd = try beamd()
+        beamd.onListed = { [unowned beamd] pane in
+            beamd.report(.idle, from: pane, agent: .antigravity)
+            beamd.report(.started(session: "c83590a6"), from: pane, agent: .antigravity)
+            beamd.report(.working, from: pane, agent: .antigravity)
+            beamd.report(.done(message: "Ran it."), from: pane, agent: .antigravity, reply: "Ran it: exit code 0.")
+        }
+        let reply = await tools(beamd).call("ask", ["agent": "antigravity", "prompt": "Run the tests."])
+        #expect(!reply.isError)
+        #expect(reply.text.contains("Ran it: exit code 0."))
+    }
+
+    @Test func aTurnInterruptedWhileWaitedOnStopped() async throws {
+        let beamd = try beamd()
+        let pane = Pane.ID()
+        beamd.sessions.append(delegate(pane))
+        beamd.report(.working, from: pane)
+        beamd.onRequest = { [unowned beamd] request, _ in
+            guard request == .list, beamd.count(.list) == 2 else { return }
+            beamd.report(.idle, from: pane)
+        }
+        let reply = await tools(beamd).call("wait", ["session": .string(pane.description)])
+        #expect(!reply.isError)
+        #expect(reply.text.contains("stopped"))
+    }
+
     @Test func waitFollowsADelegateUntilItNeedsTheUser() async throws {
         let beamd = try beamd()
         let pane = Pane.ID()
