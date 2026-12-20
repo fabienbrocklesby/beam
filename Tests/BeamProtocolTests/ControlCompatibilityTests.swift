@@ -186,7 +186,7 @@ struct ControlCompatibilityTests {
             background: TerminalColors.Color(red: 10, green: 11, blue: 12))
         let added = [
             ControlRequest.watch, .create(create), .claim(pane: pane), .colors(colors), .host, .agents, .folders,
-            .listing(folder: "/Users/me"),
+            .listing(folder: "/Users/me"), .paste(pane: pane, text: "And the tests?"), .screen(pane: pane, rows: 60),
         ]
         for request in added {
             #expect(throws: (any Error).self) { try recode(request, as: FirstRequest.self) }
@@ -219,6 +219,16 @@ struct ControlCompatibilityTests {
         #expect(requests.map(\.feature) == [.host, .agents, .folders, .listing])
         let json = #"[{"host":{}},{"agents":{}},{"folders":{}},{"listing":{"folder":"\/Users\/me"}}]"#
         #expect(try decode([ControlRequest].self, from: json) == requests)
+    }
+
+    // What `beam mcp` asks for a caller's delegate, from a helper that can be
+    // newer than the beamd it finds. Held to the JSON, each with a feature.
+    @Test func whatAnAgentAsksOfItsDelegateIsReadFromItsJSON() throws {
+        let pane = try pane()
+        let json = #"[{"paste":{"pane":"\#(id)","text":"And the tests?"}},{"screen":{"pane":"\#(id)","rows":60}}]"#
+        let requests = [ControlRequest.paste(pane: pane, text: "And the tests?"), .screen(pane: pane, rows: 60)]
+        #expect(try decode([ControlRequest].self, from: json) == requests)
+        #expect(requests.map(\.feature) == [.paste, .screen])
     }
 
     // Beam's theme, for a program that asks its terminal's colours while no

@@ -10,7 +10,9 @@ import os
 final class Daemon {
     /// What this beamd takes beyond the first three requests, which it names
     /// in each `sessions` answer.
-    private static let features: Set<ControlRequest.Feature> = [.watch, .create, .claim, .colors, .view, .delegation]
+    private static let features: Set<ControlRequest.Feature> = [
+        .watch, .create, .claim, .colors, .view, .delegation, .paste, .screen,
+    ]
 
     /// A session, and what only beamd knows of it.
     private struct Running {
@@ -24,6 +26,12 @@ final class Daemon {
         var madeRemotely = false
         /// Set when an agent in another session asked for it.
         var delegation: Delegation?
+        /// Set as a delegate is made and with each paste: the next turn it
+        /// starts is one its caller asked for.
+        var expectsTurn = false
+        /// Set once a delegate starts a turn its caller did not ask for:
+        /// the user sent it a prompt of their own.
+        var takenOver = false
         /// How the connections that watch were last told it is listed. Nil
         /// until they have been told it started.
         var announced: ControlEvent.Session?
@@ -173,6 +181,7 @@ final class Daemon {
         sessions[request.pane]?.agent = request.agent
         sessions[request.pane]?.madeRemotely = true
         sessions[request.pane]?.delegation = request.delegation
+        sessions[request.pane]?.expectsTurn = request.delegation != nil
         if let input = request.initialInput { session.type(input) }
         announceStart(of: request.pane)
     }
@@ -235,7 +244,8 @@ final class Daemon {
         return ControlEvent.Session(
             pane: pane, reports: reports.latest(for: pane), folder: session.folder, title: session.title,
             agent: running.agent, size: session.size, sizeOwner: session.sizeOwner,
-            madeRemotely: running.madeRemotely ? true : nil, delegation: running.delegation)
+            madeRemotely: running.madeRemotely ? true : nil, delegation: running.delegation,
+            takenOver: running.takenOver ? true : nil)
     }
 
     /// A session as the connections that watch are told of it: without a
@@ -330,6 +340,12 @@ final class Daemon {
         case .colors(let colors):
             self.colors = colors
             for running in sessions.values { running.session.paneColors = colors }
+        case .paste(let pane, let text):
+            guard sessions[pane] != nil else { return }
+            sessions[pane]?.expectsTurn = true
+            sessions[pane]?.session.paste(text)
+        case .screen(let pane, let rows):
+            send(.screen(pane: pane, text: sessions[pane]?.session.screen(rows: rows)), to: [connection])
         case .host, .agents, .folders, .listing:
             Logger.daemon.error("closing a control connection that asked what only beam-serve answers")
             connection.close()
@@ -344,11 +360,28 @@ final class Daemon {
             Logger.daemon.error("dropping a report that is not one")
             return
         }
-        guard sessions[report.pane] != nil else { return }
+        guard let running = sessions[report.pane] else { return }
+        let before = reports.latest(for: report.pane).last?.event
         reports.record(report)
         // Passed on below, so it is no news of the session after that.
         sessions[report.pane]?.announced?.reports = reports.latest(for: report.pane).map(\.withoutReply)
         send(.report(report), to: controls.values.map(\.connection))
+        guard running.delegation != nil, report.event == .working, Self.startsTurn(after: before) else { return }
+        if running.expectsTurn {
+            sessions[report.pane]?.expectsTurn = false
+        } else if !running.takenOver {
+            sessions[report.pane]?.takenOver = true
+            announceChange(of: report.pane)
+        }
+    }
+
+    /// Whether an agent that reports it is working has started a new turn,
+    /// rather than carried on with one, after reporting `last`.
+    private static func startsTurn(after last: AgentReport.Event?) -> Bool {
+        switch last {
+        case .working, .waiting: false
+        case nil, .started, .done, .idle, .ended: true
+        }
     }
 
     /// The connections that asked to hear sessions start, change and end.

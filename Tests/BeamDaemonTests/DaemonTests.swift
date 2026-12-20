@@ -99,6 +99,31 @@ struct DaemonTests {
         return answers.indices.contains(index) ? answers[index] : nil
     }
 
+    /// How `pane` is listed in a fresh answer on `beam`, which beamd gives
+    /// once it has taken everything `beam` sent before.
+    private func listing(of pane: Pane.ID, on beam: Peer) async throws -> ControlEvent.Session? {
+        let answer = beam.controlEvents.count { event in
+            guard case .sessions = event else { return false }
+            return true
+        }
+        try beam.send(.list)
+        guard await beam.wait(for: "beamd's answer", until: { sessions(in: beam, answer: answer) != nil }) else {
+            return nil
+        }
+        return sessions(in: beam, answer: answer)?.first { $0.pane == pane }
+    }
+
+    /// Reports `event` as the hook of a Codex in `pane` would, and waits for
+    /// `beam` to hear it.
+    private func report(_ event: AgentReport.Event, from pane: Pane.ID, to beamd: Beamd, heardBy beam: Peer)
+        async throws
+    {
+        let report = AgentReport(pane: pane, agent: .codex, event: event)
+        let heard = beam.controlEvents.count
+        try beamd.report(report)
+        await beam.wait(for: "the report") { beam.controlEvents[heard...].contains(.report(report)) }
+    }
+
     // MARK: What beamd has always done
 
     @Test func aPaneThatAttachesStartsItsSessionAndBeamIsToldOfIt() async throws {
@@ -225,7 +250,7 @@ struct DaemonTests {
             await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
             #expect(
                 beam.controlEvents.first
-                    == .sessions([], supports: [.watch, .create, .claim, .colors, .view, .delegation]))
+                    == .sessions([], supports: [.watch, .create, .claim, .colors, .view, .delegation, .paste, .screen]))
         }
     }
 
@@ -414,6 +439,96 @@ struct DaemonTests {
             let caller = try beamd.control()
             await caller.wait(for: "beamd's answer") { sessions(in: caller) != nil }
             #expect(sessions(in: caller)?.first?.reports == [done])
+        }
+    }
+
+    // A follow up from the agent that asked for a session: one paste, then
+    // Return, with nothing in it that could end the paste early.
+    @Test func aPasteArrivesWholeAndIsSent() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            // Raw, so what is pasted reaches the program byte for byte.
+            pane.type("stty raw; echo listening; head -c 17 | xxd -p; stty -raw\n")
+            guard await pane.wait(for: "the reader", until: { pane.text.contains("listening") }) else { return }
+            let beam = try beamd.control()
+            try beam.send(.paste(pane: id, text: "a\u{7}b\nc"))
+            await pane.wait(for: "the paste") { pane.text.contains("1b5b3230307e61620a631b5b3230317e0d") }
+        }
+    }
+
+    @Test func screenAnswersItsLastRowsAsText() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            pane.type("for n in 1 2 3 4 5; do echo line $n; done\n")
+            guard await pane.wait(for: "its output", until: { pane.text.contains("line 5") }) else { return }
+            let beam = try beamd.control()
+            try beam.send(.screen(pane: id, rows: 2))
+            let gone = Pane.ID()
+            try beam.send(.screen(pane: gone, rows: 2))
+            await beam.wait(for: "both answers") { beam.controlEvents.count == 3 }
+            #expect(
+                beam.controlEvents.dropFirst() == [
+                    .screen(pane: id, text: "line 4\nline 5"), .screen(pane: gone, text: nil),
+                ])
+        }
+    }
+
+    // A delegate's caller starts its turns: the first by asking for it, each
+    // after by a paste. A turn it did not start is one the user sent, who
+    // has taken the delegate over.
+    @Test func aTurnItsCallerDidNotStartTakesADelegateOver() async throws {
+        try await withDaemon { beamd in
+            let watcher = try beamd.control()
+            try watcher.send(.watch)
+            let home = beamd.shell.home.path
+            let caller = Pane.ID()
+            try watcher.send(
+                .create(
+                    ControlRequest.Create(pane: caller, folder: home, environment: beamd.shell.environment, size: mac)))
+            let delegate = Pane.ID()
+            try watcher.send(
+                .create(
+                    ControlRequest.Create(
+                        pane: delegate, folder: home, environment: [], size: mac, agent: .codex,
+                        delegation: Delegation(caller: caller, kind: .ask, depth: 1))))
+            let turn: [AgentReport.Event] = [
+                .started(session: "a"), .working, .waiting(message: "Needs you"), .working, .done(message: "Done."),
+                .idle,
+            ]
+            for event in turn { try await report(event, from: delegate, to: beamd, heardBy: watcher) }
+            #expect(try #require(await listing(of: delegate, on: watcher)).takenOver == nil)
+
+            try watcher.send(.paste(pane: delegate, text: "And the tests?"))
+            _ = try await listing(of: delegate, on: watcher)
+            for event in [AgentReport.Event.working, .done(message: "Done.")] {
+                try await report(event, from: delegate, to: beamd, heardBy: watcher)
+            }
+            #expect(try #require(await listing(of: delegate, on: watcher)).takenOver == nil)
+
+            try await report(.working, from: delegate, to: beamd, heardBy: watcher)
+            await watcher.wait(for: "the delegate taken over") {
+                watcher.controlEvents.contains { event in
+                    guard case .changed(let session) = event else { return false }
+                    return session.pane == delegate && session.takenOver == true
+                }
+            }
+            #expect(try #require(await listing(of: delegate, on: watcher)).takenOver == true)
+        }
+    }
+
+    // Only an agent that another asked for has a caller to take it from.
+    @Test func aPaneOfTheUsersOwnIsNeverTakenOver() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let beam = try beamd.control()
+            for event in [AgentReport.Event.working, .done(message: nil), .working] {
+                try await report(event, from: id, to: beamd, heardBy: beam)
+            }
+            #expect(try #require(await listing(of: id, on: beam)).takenOver == nil)
+            #expect(!pane.isClosed)
         }
     }
 

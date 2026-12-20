@@ -28,6 +28,8 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         /// A `create` with a `delegation`, which a beamd from before it
         /// would start without one, from too little environment.
         public static let delegation = Feature(rawValue: "delegation")
+        public static let paste = Feature(rawValue: "paste")
+        public static let screen = Feature(rawValue: "screen")
     }
 
     /// What a session made with nobody attached starts with: what
@@ -97,6 +99,13 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// The folders inside `folder`, for picking one to start a session in,
     /// answered with `ControlEvent.listing`.
     case listing(folder: String)
+    /// Pastes `text` into the pane's session and presses Return, in one
+    /// write: a follow up from the agent that asked for the session. What
+    /// would end the paste early is dropped from it first.
+    case paste(pane: PaneID, text: String)
+    /// The last `rows` lines of the pane's screen and the scrollback above
+    /// it, as plain text, answered with `ControlEvent.screen`.
+    case screen(pane: PaneID, rows: Int)
 
     /// What a beamd must name before it is sent this request. Nil for the
     /// first three, which every beamd takes.
@@ -111,6 +120,8 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         case .agents: .agents
         case .folders: .folders
         case .listing: .listing
+        case .paste: .paste
+        case .screen: .screen
         }
     }
 

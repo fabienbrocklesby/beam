@@ -33,11 +33,14 @@ public enum ControlEvent: Codable, Equatable, Sendable {
         public var madeRemotely: Bool?
         /// Set when an agent asked for it, so a client can show whose it is.
         public var delegation: Delegation?
+        /// True once a delegate has started a turn its caller did not ask
+        /// for: the user has taken it over, and its caller sends it no more.
+        public var takenOver: Bool?
 
         public init(
             pane: PaneID, reports: [AgentReport], folder: String? = nil, title: String? = nil, agent: Agent? = nil,
             size: WindowSize? = nil, sizeOwner: SizeOwner? = nil, madeRemotely: Bool? = nil,
-            delegation: Delegation? = nil
+            delegation: Delegation? = nil, takenOver: Bool? = nil
         ) {
             self.pane = pane
             self.reports = reports
@@ -48,6 +51,7 @@ public enum ControlEvent: Codable, Equatable, Sendable {
             self.sizeOwner = sizeOwner
             self.madeRemotely = madeRemotely
             self.delegation = delegation
+            self.takenOver = takenOver
         }
     }
 
@@ -88,4 +92,7 @@ public enum ControlEvent: Codable, Equatable, Sendable {
     /// `folder`, sorted, hidden ones left out, and cut short past a
     /// thousand. Nil when it could not be read.
     case listing(folder: String, subfolders: [String]?)
+    /// The answer to `ControlRequest.screen`. Nil when the pane has no
+    /// session.
+    case screen(pane: PaneID, text: String?)
 }

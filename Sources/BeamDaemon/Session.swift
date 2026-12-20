@@ -18,6 +18,8 @@ final class Session {
     /// pty back, and with it whatever is printing. A viewer is let go
     /// instead, and comes back to a replay: it is never worth a stall.
     private static let backlogLimit = 1 << 20
+    /// The most of its screen a session gives as text: well inside a frame.
+    private static let screenLimit = 256 * 1024
 
     private typealias Client = ObjectIdentifier
 
@@ -135,6 +137,30 @@ final class Session {
     /// it until the shell reads.
     func type(_ text: String) {
         input.write(Array(text.utf8))
+    }
+
+    /// Pastes `text` and presses Return, whoever is attached: a follow up
+    /// from the agent that asked for the session.
+    func paste(_ text: String) {
+        input.write(BracketedPaste.bytes(of: text))
+    }
+
+    /// The last `rows` lines of the screen and the scrollback above it, as
+    /// plain text, without the blank rows under the last line written. Cut
+    /// from the top to `screenLimit` bytes, so the answer fits in a frame.
+    func screen(rows: Int) -> String {
+        let rows = max(0, min(rows, Int(WindowSize.largestRows)))
+        let text = String(decoding: terminal.format(.text, scrollback: rows), as: UTF8.self)
+        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        while let last = lines.last, last.allSatisfy({ $0 == " " }) { lines.removeLast() }
+        var kept: [Substring] = []
+        var size = 0
+        for line in lines.suffix(rows).reversed() {
+            size += line.utf8.count + 1
+            guard size <= Self.screenLimit else { break }
+            kept.append(line)
+        }
+        return kept.reversed().joined(separator: "\n")
     }
 
     /// Attaches the pane's own terminal: given the screen, then the session's

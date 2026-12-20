@@ -19,6 +19,7 @@ struct ControlMessageTests {
         let requests = [
             ControlRequest.list, .end(pane: pane), .endAll, .watch, .create(create), .create(shell), .claim(pane: pane),
             .colors(colors), .host, .agents, .folders, .listing(folder: "/Users/me/Code"),
+            .paste(pane: pane, text: "And the tests?\n\tAll of them."), .screen(pane: pane, rows: 60),
         ]
         for request in requests {
             let frame = try DaemonFrame(.control, encoding: request)
@@ -49,6 +50,8 @@ struct ControlMessageTests {
             .folders([ControlEvent.Folder(name: "beam", path: "/Users/me/Code/beam")]),
             .listing(folder: "/Users/me/Code", subfolders: ["beam", "site"]),
             .listing(folder: "/Users/me/Gone", subfolders: nil),
+            .screen(pane: pane, text: "> Review the diff\n\nTwo problems."),
+            .screen(pane: pane, text: nil),
         ]
         for event in events {
             let frame = try DaemonFrame(.control, encoding: event)
@@ -69,7 +72,8 @@ struct ControlMessageTests {
 
         let handoff = Delegation(caller: caller, kind: .handoff, depth: 2)
         let session = ControlEvent.Session(
-            pane: pane, reports: [], folder: "/Users/me/Code", agent: .claude, madeRemotely: true, delegation: handoff)
+            pane: pane, reports: [], folder: "/Users/me/Code", agent: .claude, madeRemotely: true, delegation: handoff,
+            takenOver: true)
         for event in [ControlEvent.started(session), .sessions([session], supports: [.create, .delegation])] {
             let frame = try DaemonFrame(.control, encoding: event)
             #expect(try frame.decode(ControlEvent.self) == event)

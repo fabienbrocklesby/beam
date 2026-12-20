@@ -24,7 +24,7 @@ nonisolated struct HostReads: Sendable {
         case .agents: .agents(agents())
         case .folders: .folders(folders())
         case .listing(let folder): .listing(folder: folder, subfolders: listing(folder))
-        case .list, .end, .endAll, .watch, .create, .claim, .colors: nil
+        case .list, .end, .endAll, .watch, .create, .claim, .colors, .paste, .screen: nil
         }
     }
 }
