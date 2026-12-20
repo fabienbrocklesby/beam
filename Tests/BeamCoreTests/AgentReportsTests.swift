@@ -50,6 +50,25 @@ struct AgentReportsTests {
             ])
     }
 
+    /// A turn the user interrupts reports no Stop, only an idle once the
+    /// agent has sat a while. Kept, so whoever lists the session later can
+    /// tell a turn that stopped from one that has not begun.
+    @Test func anIdleThatEndsATurnIsKept() {
+        var reports = AgentReports()
+        reports.record(report(.started(session: "a")))
+        reports.record(report(.working))
+        reports.record(report(.idle))
+        #expect(reports.latest(for: pane) == [report(.started(session: "a")), report(.idle)])
+    }
+
+    @Test func anIdleAfterAFinishedTurnKeepsItsAnswer() {
+        var reports = AgentReports()
+        reports.record(report(.working))
+        reports.record(report(.done(message: "Done.")))
+        reports.record(report(.idle))
+        #expect(reports.latest(for: pane) == [report(.done(message: "Done."))])
+    }
+
     @Test func eachPaneKeepsItsOwn() {
         var reports = AgentReports()
         let other = Pane.ID()

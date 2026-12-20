@@ -5,9 +5,9 @@ import BeamProtocol
 ///
 /// Only two reports per pane are kept: the latest `started`, which names the
 /// conversation a relaunch after a reboot resumes, and the report of the
-/// state still in effect, an `ended` once the session is over. Applied in
-/// order to a fresh `AgentActivity`, they leave it where every report so far
-/// would have.
+/// state still in effect, an `ended` once the session is over, an `idle` once
+/// a turn stopped without an answer. Applied in order to a fresh
+/// `AgentActivity`, they leave it where every report so far would have.
 public struct AgentReports: Equatable, Sendable {
     private var started: [Pane.ID: AgentReport] = [:]
     private var states: [Pane.ID: AgentReport] = [:]
@@ -24,7 +24,9 @@ public struct AgentReports: Equatable, Sendable {
             states[pane] = report
         case .idle:
             // As in AgentActivity: it only ends a turn still marked working.
-            if states[pane]?.event == .working { states[pane] = nil }
+            // Kept rather than dropped, so a caller waiting on a delegate can
+            // tell a turn that was interrupted from one not yet begun.
+            if states[pane]?.event == .working { states[pane] = report }
         }
     }
 
