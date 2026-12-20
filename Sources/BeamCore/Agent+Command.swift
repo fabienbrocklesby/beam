@@ -42,6 +42,35 @@ extension Agent {
         }
     }
 
+    /// The variable a delegate's session holds its first prompt in.
+    public static let promptVariable = "BEAM_PROMPT"
+
+    /// Starts the agent on the prompt in `$BEAM_PROMPT`, staying interactive,
+    /// for an agent another agent asked for; nil for the agents that cannot
+    /// be asked. `session` is a new conversation's ID, for Claude, the one
+    /// agent that takes one; the others report theirs from their first hook.
+    /// The prompt comes last, so the hooks can go in after the program's
+    /// name.
+    public func launchCommand(model: String? = nil, effort: String? = nil, session: String? = nil) -> String? {
+        var words = [command]
+        switch self {
+        case .claude:
+            if let session { words += ["--session-id", Shell.escape(session)] }
+            if let model { words += ["--model", Shell.escape(model)] }
+            if let effort { words += ["--effort", Shell.escape(effort)] }
+        case .codex:
+            if let model { words += ["-m", Shell.escape(model)] }
+            if let effort { words += ["-c", Shell.escape("model_reasoning_effort=" + effort)] }
+        case .antigravity:
+            if let model { words += ["--model", Shell.escape(model)] }
+            if let effort { words += ["--effort", Shell.escape(effort)] }
+            words.append("-i")
+        case .gemini, .kimi:
+            return nil
+        }
+        return (words + [#""$\#(Self.promptVariable)""#]).joined(separator: " ")
+    }
+
     /// What a pane that was running `command` when Beam quit runs when it
     /// starts again: an agent's resume form, so its conversation carries on,
     /// or any other command as it was. `session` is the one the agent last

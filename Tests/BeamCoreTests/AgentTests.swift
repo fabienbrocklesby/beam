@@ -77,3 +77,59 @@ struct AgentHistoryTests {
         }
     }
 }
+
+/// How Beam starts an agent another agent asked for: the first prompt is read
+/// from the session's environment, never typed into the agent, so the shell's
+/// history keeps only the variable (checked in 16a against each CLI).
+struct AgentLaunchTests {
+    @Test func claudeStartsOnThePromptWithTheSessionBeamPicked() {
+        #expect(Agent.claude.launchCommand() == #"claude "$BEAM_PROMPT""#)
+        #expect(
+            Agent.claude.launchCommand(model: "opus", effort: "high", session: "5a1e0000-0000-4000-8000-00000000beef")
+                == #"claude --session-id 5a1e0000-0000-4000-8000-00000000beef --model opus --effort high "$BEAM_PROMPT""#
+        )
+    }
+
+    // Codex has no effort flag, only its config key, and picks its own
+    // thread ID, which its first hook reports.
+    @Test func codexTakesItsEffortAsAConfigKey() {
+        #expect(Agent.codex.launchCommand() == #"codex "$BEAM_PROMPT""#)
+        #expect(
+            Agent.codex.launchCommand(model: "gpt-6.3-astra", effort: "high", session: "ignored")
+                == #"codex -m gpt-6.3-astra -c model_reasoning_effort=high "$BEAM_PROMPT""#)
+    }
+
+    // agy runs a prompt and stays interactive only with `-i`.
+    @Test func antigravityStartsInteractiveOnThePrompt() {
+        #expect(Agent.antigravity.launchCommand() == #"agy -i "$BEAM_PROMPT""#)
+        #expect(
+            Agent.antigravity.launchCommand(model: "gemini-4-hydrogen", effort: "low")
+                == #"agy --model gemini-4-hydrogen --effort low -i "$BEAM_PROMPT""#)
+    }
+
+    @Test func geminiAndKimiCannotBeAsked() {
+        #expect(Agent.gemini.launchCommand() == nil)
+        #expect(Agent.kimi.launchCommand() == nil)
+    }
+
+    /// A model and an effort come from another agent's tool call, and are
+    /// typed into a shell.
+    @Test func whatTheCallerChoseIsQuotedForTheShell() {
+        #expect(
+            Agent.claude.launchCommand(model: "opus; rm -rf ~", effort: "$(id)")
+                == #"claude --model opus\;\ rm\ -rf\ ~ --effort \$\(id\) "$BEAM_PROMPT""#)
+        #expect(
+            Agent.codex.launchCommand(effort: "x y") == #"codex -c model_reasoning_effort=x\ y "$BEAM_PROMPT""#)
+    }
+
+    // The hooks go in right after the program's name, and the prompt stays
+    // last: Claude's `--mcp-config` would read a prompt after it as a file.
+    @Test func hooksGoInAfterTheProgramsName() throws {
+        let hooks = AgentHooks(helper: "/Applications/Beam.app/Contents/Helpers/beam")
+        for agent in [Agent.claude, .codex, .antigravity] {
+            let command = try #require(agent.launchCommand(model: "m"))
+            #expect(Agent(command: command) == agent)
+            #expect(hooks.typed(command).hasSuffix(#""$BEAM_PROMPT""#))
+        }
+    }
+}
