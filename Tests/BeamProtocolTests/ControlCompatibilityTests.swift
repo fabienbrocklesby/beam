@@ -29,6 +29,23 @@ struct ControlCompatibilityTests {
         case report(AgentReport)
     }
 
+    /// A report as Beam 0.2.3's helper and beamd declared it.
+    private struct FirstReport: Codable, Equatable {
+        var pane: PaneID
+        var agent: Agent
+        var event: AgentReport.Event
+    }
+
+    /// `create` as Beam 0.3's beamd declared it, before delegations.
+    private struct FirstCreate: Codable, Equatable {
+        var pane: PaneID
+        var folder: String
+        var environment: [String]
+        var size: WindowSize
+        var initialInput: String?
+        var agent: Agent?
+    }
+
     private func decode<Message: Decodable>(_ type: Message.Type, from json: String) throws -> Message {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
@@ -46,7 +63,7 @@ struct ControlCompatibilityTests {
         return ControlEvent.Session(
             pane: pane, reports: [AgentReport(pane: pane, agent: .claude, event: .working)], folder: "/Users/me/Code",
             title: "claude", agent: .claude, size: WindowSize(columns: 51, rows: 30, width: 408, height: 510),
-            sizeOwner: .viewer, madeRemotely: true)
+            sizeOwner: .viewer, madeRemotely: true, delegation: Delegation(caller: PaneID(), kind: .ask, depth: 1))
     }
 
     // MARK: What 0.2.3 wrote, read today
@@ -104,6 +121,47 @@ struct ControlCompatibilityTests {
     @Test func anOlderBeamReadsTodaysReport() throws {
         let report = AgentReport(pane: try pane(), agent: .codex, event: .done(message: nil))
         #expect(try recode(ControlEvent.report(report), as: FirstEvent.self) == .report(report))
+    }
+
+    // A delegate's report carries its whole answer; an older beamd, and an
+    // older Beam behind a newer beamd, read the rest and skip it.
+    @Test func anOlderPeerReadsAReportWithAReply() throws {
+        let pane = try pane()
+        let report = AgentReport(
+            pane: pane, agent: .claude, event: .done(message: "Done."), reply: "Done.\n\nAll green.")
+        #expect(
+            try recode(report, as: FirstReport.self) == FirstReport(pane: pane, agent: .claude, event: report.event))
+    }
+
+    // Everyday reports stay as small as they were: no reply, no key.
+    @Test func aReportWithoutAReplyHasNoReplyKey() throws {
+        let report = AgentReport(pane: try pane(), agent: .codex, event: .working)
+        let data = try JSONEncoder().encode(report)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["pane", "agent", "event"])
+    }
+
+    // A delegation is held to its JSON, as everything a beamd keeps is.
+    @Test func aDelegationIsReadFromItsJSON() throws {
+        let json = #"{"caller":"\#(id)","kind":"handoff","depth":2}"#
+        #expect(try decode(Delegation.self, from: json) == Delegation(caller: try pane(), kind: .handoff, depth: 2))
+    }
+
+    // An older beamd would take a delegate's `create` and drop the
+    // delegation without a word, starting a shell with only what the
+    // delegate adds to its caller's environment. So that `create` names a
+    // feature of its own.
+    @Test func aDelegatesCreateGoesOnlyToABeamdThatKeepsDelegations() throws {
+        let pane = try pane()
+        let size = WindowSize(columns: 51, rows: 30, width: 408, height: 510)
+        var create = ControlRequest.Create(pane: pane, folder: "/Users/me/Code", environment: [], size: size)
+        #expect(ControlRequest.create(create).feature == .create)
+
+        create.delegation = Delegation(caller: PaneID(), kind: .ask, depth: 1)
+        #expect(throws: Never.self) { try recode(create, as: FirstCreate.self) }
+        #expect(ControlRequest.create(create).feature == .delegation)
+        #expect(!ControlRequest.create(create).isSupported(by: [.watch, .create, .claim, .colors, .view]))
+        #expect(ControlRequest.create(create).isSupported(by: [.create, .delegation]))
     }
 
     // A session with nothing new to say is written as it always was.

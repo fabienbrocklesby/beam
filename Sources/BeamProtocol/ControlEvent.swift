@@ -31,10 +31,13 @@ public enum ControlEvent: Codable, Equatable, Sendable {
         /// True when a `create` request made it rather than a pane, so a
         /// Beam with no pane for it takes it in instead of ending it.
         public var madeRemotely: Bool?
+        /// Set when an agent asked for it, so a client can show whose it is.
+        public var delegation: Delegation?
 
         public init(
             pane: PaneID, reports: [AgentReport], folder: String? = nil, title: String? = nil, agent: Agent? = nil,
-            size: WindowSize? = nil, sizeOwner: SizeOwner? = nil, madeRemotely: Bool? = nil
+            size: WindowSize? = nil, sizeOwner: SizeOwner? = nil, madeRemotely: Bool? = nil,
+            delegation: Delegation? = nil
         ) {
             self.pane = pane
             self.reports = reports
@@ -44,6 +47,7 @@ public enum ControlEvent: Codable, Equatable, Sendable {
             self.size = size
             self.sizeOwner = sizeOwner
             self.madeRemotely = madeRemotely
+            self.delegation = delegation
         }
     }
 

@@ -35,11 +35,20 @@ public struct AgentReport: Codable, Equatable, Sendable {
     /// Optional in the JSON, so a helper and a beamd of different versions
     /// still understand each other.
     public let files: Files?
+    /// The whole of the answer that ended a turn, sent only for a delegate,
+    /// whose caller waits for it. Everyday reports stay small without it.
+    public let reply: String?
 
-    public init(pane: PaneID, agent: Agent, event: Event, files: Files? = nil) {
+    public init(pane: PaneID, agent: Agent, event: Event, files: Files? = nil, reply: String? = nil) {
         self.pane = pane
         self.agent = agent
         self.event = event
         self.files = files
+        self.reply = reply
+    }
+
+    /// The same report without its reply, for a listing that repeats it.
+    public var withoutReply: AgentReport {
+        AgentReport(pane: pane, agent: agent, event: event, files: files)
     }
 }

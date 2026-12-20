@@ -223,7 +223,9 @@ struct DaemonTests {
         try await withDaemon { beamd in
             let beam = try beamd.control()
             await beam.wait(for: "beamd's answer") { sessions(in: beam) != nil }
-            #expect(beam.controlEvents.first == .sessions([], supports: [.watch, .create, .claim, .colors, .view]))
+            #expect(
+                beam.controlEvents.first
+                    == .sessions([], supports: [.watch, .create, .claim, .colors, .view, .delegation]))
         }
     }
 
@@ -327,6 +329,91 @@ struct DaemonTests {
             let viewer = try beamd.viewer(ViewRequest(pane: id, size: phone))
             await viewer.wait(for: "what was typed as it started to have run") { viewer.viewed.contains("created") }
             #expect(viewer.events.first == .resized(phone, isOwner: true))
+        }
+    }
+
+    // An agent asks for another beside it. The delegate starts as its
+    // caller's pane did, with what it adds over that, and says whose it is.
+    @Test func aDelegateStartsFromItsCallersEnvironment() async throws {
+        try await withDaemon { beamd in
+            let remote = try beamd.control()
+            try remote.send(.watch)
+            let home = beamd.shell.home.path
+            let caller = Pane.ID()
+            try remote.send(
+                .create(
+                    ControlRequest.Create(
+                        pane: caller, folder: home,
+                        environment: beamd.shell.environment + ["BEAM_PANE_ID=caller", "FROM_PANE=kept"], size: mac)))
+            let delegate = Pane.ID()
+            let ask = Delegation(caller: caller, kind: .ask, depth: 1)
+            try remote.send(
+                .create(
+                    ControlRequest.Create(
+                        pane: delegate, folder: home, environment: ["BEAM_PANE_ID=delegate", "BEAM_PROMPT=asked"],
+                        size: phone, initialInput: "echo \"$FROM_PANE $BEAM_PANE_ID $BEAM_PROMPT\"\n", agent: .codex,
+                        delegation: ask)))
+            let made = ControlEvent.Session(
+                pane: delegate, reports: [], folder: home, agent: .codex, size: phone, madeRemotely: true,
+                delegation: ask)
+            guard
+                await remote.wait(
+                    for: "the delegate to start", until: { remote.controlEvents.contains(.started(made)) })
+            else { return }
+
+            let viewer = try beamd.viewer(ViewRequest(pane: delegate, size: phone))
+            await viewer.wait(for: "its environment") { viewer.viewed.contains("kept delegate asked") }
+        }
+    }
+
+    // Without its caller's session there is nothing to start a delegate
+    // from, and a shell with only what it adds would have no PATH.
+    @Test func aDelegateWhoseCallerHasGoneIsNotStarted() async throws {
+        try await withDaemon { beamd in
+            let beam = try beamd.control()
+            let ask = Delegation(caller: Pane.ID(), kind: .ask, depth: 1)
+            try beam.send(
+                .create(
+                    ControlRequest.Create(
+                        pane: Pane.ID(), folder: "/", environment: ["BEAM_PROMPT=asked"], size: phone, delegation: ask))
+            )
+            try beam.send(.list)
+            guard await beam.wait(for: "beamd's second answer", until: { sessions(in: beam, answer: 1) != nil })
+            else { return }
+            #expect(sessions(in: beam, answer: 1) == [])
+        }
+    }
+
+    // A delegate's whole answer is passed on as it arrives, and kept for a
+    // caller that asks for it later. Listings sent as a session changes
+    // leave it out: whoever watches heard it once already.
+    @Test func aDelegatesReplyIsKeptButNotRepeated() async throws {
+        try await withDaemon { beamd in
+            let id = Pane.ID()
+            let pane = try await beamd.pane(id, size: mac)
+            let watcher = try beamd.control()
+            try watcher.send(.watch)
+            await watcher.wait(for: "beamd's answer") { sessions(in: watcher) != nil }
+
+            let done = AgentReport(
+                pane: id, agent: .codex, event: .done(message: "Looks good."), reply: "Looks good.\n\nShip it.")
+            try beamd.report(done)
+            await watcher.wait(for: "the report") { watcher.controlEvents.contains(.report(done)) }
+
+            pane.type("printf '\\033]2;finished\\033\\\\'\n")
+            let changed = { () -> ControlEvent.Session? in
+                watcher.controlEvents.lazy.compactMap { event -> ControlEvent.Session? in
+                    guard case .changed(let session) = event, session.title == "finished" else { return nil }
+                    return session
+                }.first
+            }
+            guard await watcher.wait(for: "the new title", until: { changed() != nil }) else { return }
+            let quiet = AgentReport(pane: id, agent: .codex, event: .done(message: "Looks good."))
+            #expect(changed()?.reports == [quiet])
+
+            let caller = try beamd.control()
+            await caller.wait(for: "beamd's answer") { sessions(in: caller) != nil }
+            #expect(sessions(in: caller)?.first?.reports == [done])
         }
     }
 

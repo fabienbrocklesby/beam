@@ -56,6 +56,36 @@ struct ControlMessageTests {
         }
     }
 
+    // A session an agent asked for says whose it is, from the request that
+    // makes it to every listing of it.
+    @Test func aDelegationTravelsWithItsCreateAndItsSession() throws {
+        let caller = PaneID()
+        let ask = Delegation(caller: caller, kind: .ask, depth: 1)
+        let create = ControlRequest.Create(
+            pane: pane, folder: "/Users/me/Code", environment: ["BEAM_PROMPT=Review the diff"], size: size,
+            initialInput: "codex \"$BEAM_PROMPT\"\r", agent: .codex, delegation: ask)
+        let frame = try DaemonFrame(.control, encoding: ControlRequest.create(create))
+        #expect(try frame.decode(ControlRequest.self) == .create(create))
+
+        let handoff = Delegation(caller: caller, kind: .handoff, depth: 2)
+        let session = ControlEvent.Session(
+            pane: pane, reports: [], folder: "/Users/me/Code", agent: .claude, madeRemotely: true, delegation: handoff)
+        for event in [ControlEvent.started(session), .sessions([session], supports: [.create, .delegation])] {
+            let frame = try DaemonFrame(.control, encoding: event)
+            #expect(try frame.decode(ControlEvent.self) == event)
+        }
+    }
+
+    // A delegate's whole answer rides on the report of the turn it ends.
+    @Test func aReplyTravelsWithItsReport() throws {
+        let reply = "Two problems:\n\n1. The test never fails.\n2. `wait` ignores its deadline."
+        let report = AgentReport(pane: pane, agent: .codex, event: .done(message: "Two problems:"), reply: reply)
+        let frame = try DaemonFrame(.report, encoding: report)
+        #expect(try frame.decode(AgentReport.self) == report)
+        let event = try DaemonFrame(.control, encoding: ControlEvent.report(report))
+        #expect(try event.decode(ControlEvent.self) == .report(report))
+    }
+
     @Test func aReportTravelsAsJSONInAReportFrame() throws {
         let report = AgentReport(pane: pane, agent: .codex, event: .done(message: nil))
         let frame = try DaemonFrame(.report, encoding: report)

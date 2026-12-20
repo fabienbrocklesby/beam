@@ -10,15 +10,20 @@ import os
 final class Daemon {
     /// What this beamd takes beyond the first three requests, which it names
     /// in each `sessions` answer.
-    private static let features: Set<ControlRequest.Feature> = [.watch, .create, .claim, .colors, .view]
+    private static let features: Set<ControlRequest.Feature> = [.watch, .create, .claim, .colors, .view, .delegation]
 
     /// A session, and what only beamd knows of it.
     private struct Running {
         let session: Session
+        /// What its shell started with, one `KEY=value` each: a delegate its
+        /// agent asks for starts from it.
+        let environment: [String]
         /// The agent a `create` request made it to run.
         var agent: Agent?
         /// Whether a `create` request made it, rather than a pane.
         var madeRemotely = false
+        /// Set when an agent in another session asked for it.
+        var delegation: Delegation?
         /// How the connections that watch were last told it is listed. Nil
         /// until they have been told it started.
         var announced: ControlEvent.Session?
@@ -153,14 +158,31 @@ final class Daemon {
     /// start it from. A pane that has a session keeps it: a client that asks
     /// again, after its connection dropped, gets the one it made.
     private func create(_ request: ControlRequest.Create) {
-        guard sessions[request.pane] == nil,
-            let session = start(
-                request.pane, size: request.size, environment: request.environment, directory: request.folder)
+        guard sessions[request.pane] == nil else { return }
+        var environment = request.environment
+        if let delegation = request.delegation {
+            guard let caller = sessions[delegation.caller] else {
+                Logger.daemon.error(
+                    "not starting a delegate whose caller \(delegation.caller, privacy: .public) has gone")
+                return
+            }
+            environment = Self.environment(caller.environment, overriddenBy: request.environment)
+        }
+        guard let session = start(request.pane, size: request.size, environment: environment, directory: request.folder)
         else { return }
         sessions[request.pane]?.agent = request.agent
         sessions[request.pane]?.madeRemotely = true
+        sessions[request.pane]?.delegation = request.delegation
         if let input = request.initialInput { session.type(input) }
         announceStart(of: request.pane)
+    }
+
+    /// `base` with each variable `overrides` sets replaced or added, in
+    /// `base`'s order, then the new ones in theirs.
+    private static func environment(_ base: [String], overriddenBy overrides: [String]) -> [String] {
+        let name = { (entry: String) in entry.split(separator: "=", maxSplits: 1).first.map(String.init) ?? entry }
+        let replaced = Set(overrides.map(name))
+        return base.filter { !replaced.contains(name($0)) } + overrides
     }
 
     /// Starts `pane`'s session and keeps it until its shell exits. Nil when
@@ -190,7 +212,7 @@ final class Daemon {
             checkIdle()
         }
         session.onViewerDismissed = { [weak self] viewer in self?.letGo(viewer) }
-        sessions[pane] = Running(session: session)
+        sessions[pane] = Running(session: session, environment: environment)
         return session
     }
 
@@ -206,18 +228,28 @@ final class Daemon {
         viewer.closeAfterSending()
     }
 
-    /// A session as `list` and the connections that watch are given it.
+    /// A session as `list` gives it. A delegate's kept reply goes only
+    /// there, for a caller that asks after the report went by.
     private func listing(_ pane: Pane.ID, _ running: Running) -> ControlEvent.Session {
         let session = running.session
         return ControlEvent.Session(
             pane: pane, reports: reports.latest(for: pane), folder: session.folder, title: session.title,
             agent: running.agent, size: session.size, sizeOwner: session.sizeOwner,
-            madeRemotely: running.madeRemotely ? true : nil)
+            madeRemotely: running.madeRemotely ? true : nil, delegation: running.delegation)
+    }
+
+    /// A session as the connections that watch are told of it: without a
+    /// reply, which they heard as it arrived, rather than up to 32KB again
+    /// each time a title changes.
+    private func announcement(_ pane: Pane.ID, _ running: Running) -> ControlEvent.Session {
+        var listed = listing(pane, running)
+        listed.reports = listed.reports.map(\.withoutReply)
+        return listed
     }
 
     private func announceStart(of pane: Pane.ID) {
         guard let running = sessions[pane] else { return }
-        let listed = listing(pane, running)
+        let listed = announcement(pane, running)
         sessions[pane]?.announced = listed
         send(.started(listed), to: watchers)
     }
@@ -230,7 +262,7 @@ final class Daemon {
     private func announceChange(of pane: Pane.ID) {
         // Before its start is announced, a change is part of the start.
         guard let running = sessions[pane], let announced = running.announced else { return }
-        let listed = listing(pane, running)
+        let listed = announcement(pane, running)
         guard listed != announced else { return }
         sessions[pane]?.announced = listed
         var current: [DaemonConnection] = []
@@ -315,7 +347,7 @@ final class Daemon {
         guard sessions[report.pane] != nil else { return }
         reports.record(report)
         // Passed on below, so it is no news of the session after that.
-        sessions[report.pane]?.announced?.reports = reports.latest(for: report.pane)
+        sessions[report.pane]?.announced?.reports = reports.latest(for: report.pane).map(\.withoutReply)
         send(.report(report), to: controls.values.map(\.connection))
     }
 

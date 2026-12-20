@@ -25,6 +25,9 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         public static let agents = Feature(rawValue: "agents")
         public static let folders = Feature(rawValue: "folders")
         public static let listing = Feature(rawValue: "listing")
+        /// A `create` with a `delegation`, which a beamd from before it
+        /// would start without one, from too little environment.
+        public static let delegation = Feature(rawValue: "delegation")
     }
 
     /// What a session made with nobody attached starts with: what
@@ -33,7 +36,8 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         public var pane: PaneID
         /// Where the shell starts.
         public var folder: String
-        /// One `KEY=value` each: the session's whole environment.
+        /// One `KEY=value` each: the session's whole environment, or with a
+        /// `delegation`, what the delegate adds to its caller's.
         public var environment: [String]
         public var size: WindowSize
         /// Typed into the shell as it starts, as a pane types its command.
@@ -41,10 +45,14 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         /// The agent `initialInput` starts, for whoever lists the session
         /// before its hooks have reported, or when it has none.
         public var agent: Agent?
+        /// Set when an agent asked for the session. It then starts from the
+        /// environment its caller's session started with, so it has what a
+        /// pane of the user's has and nothing the caller's agent set.
+        public var delegation: Delegation?
 
         public init(
             pane: PaneID, folder: String, environment: [String], size: WindowSize, initialInput: String? = nil,
-            agent: Agent? = nil
+            agent: Agent? = nil, delegation: Delegation? = nil
         ) {
             self.pane = pane
             self.folder = folder
@@ -52,6 +60,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
             self.size = size
             self.initialInput = initialInput
             self.agent = agent
+            self.delegation = delegation
         }
     }
 
@@ -95,7 +104,7 @@ public enum ControlRequest: Codable, Equatable, Sendable {
         switch self {
         case .list, .end, .endAll: nil
         case .watch: .watch
-        case .create: .create
+        case .create(let create): create.delegation == nil ? .create : .delegation
         case .claim: .claim
         case .colors: .colors
         case .host: .host
