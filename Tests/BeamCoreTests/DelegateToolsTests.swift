@@ -295,18 +295,19 @@ struct DelegateToolsTests {
     }
 
     // Antigravity cuts a call at 180 seconds, so a wait answers before that
-    // and the agent calls again.
+    // and the agent calls again. The call's time covers connecting too,
+    // which can take a few hundred milliseconds under the whole suite.
     @Test func waitAnswersStillWorkingBeforeTheClientGivesUp() async throws {
         let beamd = try beamd()
         let pane = Pane.ID()
         beamd.sessions.append(delegate(pane))
         beamd.report(.working, from: pane)
         let started = ContinuousClock.now
-        let reply = await tools(beamd, limits: DelegateTools.Limits(call: .milliseconds(300))).call(
+        let reply = await tools(beamd, limits: DelegateTools.Limits(call: .seconds(2))).call(
             "wait", ["session": .string(pane.description), "timeout": 120])
-        #expect(!reply.isError)
+        #expect(!reply.isError, "\(reply.text)")
         #expect(reply.text.contains("working"))
-        #expect(ContinuousClock.now - started >= .milliseconds(300))
+        #expect(ContinuousClock.now - started >= .seconds(2))
     }
 
     // Esc in Claude cancels the call: it hangs up at once.
