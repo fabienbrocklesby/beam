@@ -188,6 +188,58 @@ struct AgentHookTests {
             ) == nil)
     }
 
+    // MARK: A delegate's reply
+
+    private func reply(_ json: String, _ agent: Agent = .claude, delegate: Bool = true) -> String? {
+        AgentHook.report(from: Data(json.utf8), pane: pane, agent: agent, delegate: delegate)?.reply
+    }
+
+    // The agent that asked waits for the whole answer, not a notification's
+    // first line.
+    @Test func aDelegateReportsItsWholeReply() {
+        let json = #"{"hook_event_name":"Stop","last_assistant_message":"Two problems.\n\n1. One.\n2. Two."}"#
+        #expect(reply(json) == "Two problems.\n\n1. One.\n2. Two.")
+        #expect(reply(json, .codex) == "Two problems.\n\n1. One.\n2. Two.")
+        #expect(
+            AgentHook.report(from: Data(json.utf8), pane: pane, agent: .claude, delegate: true)?.event
+                == .done(message: "Two problems."))
+    }
+
+    // Everyday reports stay small: a pane nobody asked for keeps it out.
+    @Test func anAgentNobodyAskedForReportsNoReply() {
+        #expect(reply(#"{"hook_event_name":"Stop","last_assistant_message":"Fixed."}"#, delegate: false) == nil)
+        #expect(
+            AgentHook.report(
+                from: Data(#"{"hook_event_name":"Stop","last_assistant_message":"Fixed."}"#.utf8), pane: pane,
+                agent: .claude)?.reply == nil)
+    }
+
+    // Seen in 16a: Claude Code ends a failed turn with StopFailure and the
+    // error as its last message. The caller learns why it got no answer.
+    @Test func aDelegatesFailedTurnRepliesWithItsError() {
+        #expect(
+            reply(
+                #"{"hook_event_name":"StopFailure","error":"model_not_found","last_assistant_message":"There's an issue with the selected model."}"#
+            ) == "There's an issue with the selected model.")
+        #expect(reply(#"{"hook_event_name":"StopFailure","error":"overloaded"}"#) == "overloaded")
+    }
+
+    @Test func onlyAFinishedTurnCarriesAReply() {
+        #expect(reply(#"{"hook_event_name":"UserPromptSubmit","prompt":"Review the diff"}"#) == nil)
+        #expect(reply(#"{"hook_event_name":"Stop","last_assistant_message":null}"#) == nil)
+        #expect(reply(#"{"hook_event_name":"Stop","last_assistant_message":""}"#) == nil)
+    }
+
+    // A reply is cut to 32KB of UTF-8, at a character, and says so.
+    @Test func aReplyPast32KBIsCutAndSaysSo() throws {
+        let long = String(repeating: "lighthouse 灯台 ", count: 3000)
+        let cut = try #require(reply(#"{"hook_event_name":"Stop","last_assistant_message":"\#(long)"}"#))
+        #expect(cut.utf8.count <= 32 * 1024)
+        #expect(cut.utf8.count > 32 * 1024 - 64)
+        #expect(cut.hasSuffix("\n[Cut at 32KB.]"))
+        #expect(long.hasPrefix(cut.replacing("\n[Cut at 32KB.]", with: "")))
+    }
+
     /// Enough for any reply; a payload can be any size.
     @Test func aReportNamesAtMostThirtyTwoFiles() {
         let reply = (1...40).map { "f\($0).png" }.joined(separator: " ")

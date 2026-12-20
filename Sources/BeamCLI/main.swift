@@ -23,8 +23,10 @@ guard let uuid = environment["BEAM_PANE_ID"].flatMap(UUID.init(uuidString:)),
     let socket = environment["BEAM_SOCKET"]
 else { exit(EXIT_SUCCESS) }
 
+// Set in a delegate's session, whose caller waits for its whole reply.
+let delegate = environment["BEAM_DELEGATION"] != nil
 let payload = FileHandle.standardInput.readDataToEndOfFile()
-if let report = AgentHook.report(from: payload, pane: Pane.ID(uuid: uuid), agent: agent) {
+if let report = AgentHook.report(from: payload, pane: Pane.ID(uuid: uuid), agent: agent, delegate: delegate) {
     // Fails only when beamd has gone, and the session with it.
     try? DaemonSocket.send(DaemonFrame(.report, encoding: report), to: socket)
 }

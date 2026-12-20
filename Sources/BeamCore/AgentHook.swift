@@ -58,16 +58,45 @@ public enum AgentHook {
     /// Most files a report names: plenty for a reply, whatever the size of
     /// the payload.
     private static let filesLimit = 32
+    /// Most of a delegate's reply a report carries, in bytes of UTF-8. 16a
+    /// saw 14KB replies arrive whole in both agents.
+    private static let replyLimit = 32 * 1024
+    private static let replyCut = "\n[Cut at 32KB.]"
 
     /// What `payload` from `agent` in `pane` reports, or nil for events that
-    /// change nothing and for input that is not a hook payload.
-    public static func report(from payload: Data, pane: Pane.ID, agent: Agent) -> AgentReport? {
+    /// change nothing and for input that is not a hook payload. A
+    /// `delegate`, an agent another agent asked, reports the whole reply
+    /// that ends its turn, for its caller.
+    public static func report(from payload: Data, pane: Pane.ID, agent: Agent, delegate: Bool = false) -> AgentReport? {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let payload = try? decoder.decode(Payload.self, from: payload), let event = event(of: payload) else {
             return nil
         }
-        return AgentReport(pane: pane, agent: agent, event: event, files: files(of: payload))
+        return AgentReport(
+            pane: pane, agent: agent, event: event, files: files(of: payload),
+            reply: delegate ? reply(of: payload) : nil)
+    }
+
+    /// A finished turn's whole reply, or for a failed one its error, cut to
+    /// `replyLimit`.
+    private static func reply(of payload: Payload) -> String? {
+        let text: String?
+        switch payload.hookEventName {
+        case "Stop": text = payload.lastAssistantMessage
+        case "StopFailure": text = payload.lastAssistantMessage ?? payload.error
+        default: text = nil
+        }
+        guard let text, !text.isEmpty else { return nil }
+        guard text.utf8.count > replyLimit else { return text }
+        var kept = ""
+        var size = replyCut.utf8.count
+        for character in text {
+            size += character.utf8.count
+            guard size <= replyLimit else { break }
+            kept.append(character)
+        }
+        return kept + replyCut
     }
 
     private static func event(of payload: Payload) -> AgentReport.Event? {
