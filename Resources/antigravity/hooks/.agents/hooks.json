@@ -1,0 +1,21 @@
+{
+  "beam": {
+    "SessionStart": [
+      { "type": "command", "command": "\"$BEAM_CLI\" hook antigravity" }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "\"$BEAM_CLI\" hook antigravity" }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "\"$BEAM_CLI\" hook antigravity" }
+        ]
+      }
+    ],
+    "Stop": [
+      { "type": "command", "command": "\"$BEAM_CLI\" hook antigravity" }
+    ]
+  }
+}

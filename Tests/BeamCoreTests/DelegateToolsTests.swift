@@ -30,7 +30,10 @@ struct DelegateToolsTests {
         _ beamd: FakeBeamd, missing: Set<Agent> = [], limits: DelegateTools.Limits = DelegateTools.Limits()
     ) -> DelegateTools {
         DelegateTools(
-            pane: caller, socket: beamd.path, hooks: AgentHooks(helper: "/Applications/Beam.app/Contents/Helpers/beam"),
+            pane: caller, socket: beamd.path,
+            hooks: AgentHooks(
+                helper: "/Applications/Beam.app/Contents/Helpers/beam",
+                antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks"),
             rulesFile: AgentRulesFile(url: beamd.directory.appending(path: "agents.md")), limits: limits
         ) { !missing.contains($0) }
     }
@@ -131,7 +134,10 @@ struct DelegateToolsTests {
 
     @Test func outsideABeamPaneNothingCanBeAsked() async {
         let tools = DelegateTools(
-            pane: nil, socket: nil, hooks: AgentHooks(helper: "/Applications/Beam.app/Contents/Helpers/beam"),
+            pane: nil, socket: nil,
+            hooks: AgentHooks(
+                helper: "/Applications/Beam.app/Contents/Helpers/beam",
+                antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks"),
             rulesFile: AgentRulesFile(url: URL(filePath: "/Users/me/.config/beam/agents.md"))
         ) { _ in true }
         for name in ["agents", "ask", "wait", "read", "close", "handoff"] {
@@ -265,6 +271,9 @@ struct DelegateToolsTests {
         let reply = await tools(beamd).call("ask", ["agent": "antigravity", "prompt": "Run the tests."])
         #expect(!reply.isError)
         #expect(reply.text.contains("Ran it: exit code 0."))
+        #expect(
+            creates(beamd).first?.initialInput
+                == #"agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS" -i "$BEAM_PROMPT""# + "\r")
     }
 
     @Test func aTurnInterruptedWhileWaitedOnStopped() async throws {

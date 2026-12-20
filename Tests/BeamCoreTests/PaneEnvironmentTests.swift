@@ -64,7 +64,9 @@ struct PaneEnvironmentTests {
 
     @Test func paneVariablesCarryTheAgentHooks() {
         let pane = Pane.ID()
-        let hooks = AgentHooks(helper: "/Applications/Beam.app/Contents/Helpers/beam")
+        let hooks = AgentHooks(
+            helper: "/Applications/Beam.app/Contents/Helpers/beam",
+            antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks")
         let variables = PaneEnvironment.variables(pane: pane, workspace: Workspace.ID(), hooks: hooks)
         #expect(variables["BEAM_PANE_ID"] == pane.description)
         #expect(variables["BEAM_CLI"] == hooks.helper)

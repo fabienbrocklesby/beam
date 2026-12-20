@@ -193,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Logger.app.error("no beam helper at \(helper, privacy: .public), so agents start without hooks")
             return nil
         }
-        return AgentHooks(helper: helper)
+        let antigravity = Bundle.main.bundleURL.appending(path: "Contents/Resources/antigravity/hooks").path
+        return AgentHooks(helper: helper, antigravity: antigravity)
     }
 }

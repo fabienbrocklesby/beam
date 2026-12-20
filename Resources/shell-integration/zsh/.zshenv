@@ -34,4 +34,15 @@ if [[ -o 'interactive' ]]; then
             'builtin' 'command' codex "$@"
         fi
     }
+
+    # agy reads only the last --settings, so the user's own, after Beam's,
+    # stands.
+    function agy {
+        'builtin' 'emulate' '-L' 'zsh'
+        if [[ -n ${BEAM_AGY_DIR-} && ${@[(Ie)$BEAM_AGY_DIR]} -eq 0 ]]; then
+            'builtin' 'command' agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS" "$@"
+        else
+            'builtin' 'command' agy "$@"
+        fi
+    }
 fi

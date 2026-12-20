@@ -29,7 +29,10 @@ nonisolated struct PaneSetup: Sendable {
             .merging(terminal) { $1 }
             .merging(integration) { $1 }
         let helper = bundle.appending(path: "Contents/Helpers/beam").path
-        hooks = FileManager.default.isExecutableFile(atPath: helper) ? AgentHooks(helper: helper) : nil
+        let antigravity = resources.appending(path: "antigravity/hooks").path
+        hooks =
+            FileManager.default.isExecutableFile(atPath: helper)
+            ? AgentHooks(helper: helper, antigravity: antigravity) : nil
     }
 
     /// `request` as a pane would start, reporting to the beamd at `socket`:

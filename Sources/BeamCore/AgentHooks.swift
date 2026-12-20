@@ -6,7 +6,8 @@ import Foundation
 /// beamd, at the pane's `BEAM_SOCKET`, with the pane it came from.
 ///
 /// The hooks ride in on the agent's own command line, so the user's settings
-/// files are never edited. Beam types that command line into the user's shell
+/// files are never edited: Antigravity's in a folder of Beam.app's that the
+/// command line adds. Beam types that command line into the user's shell
 /// with the definitions left in variables, which keeps what the user sees and
 /// what their history keeps short. An agent the user types gets the same
 /// arguments from the bundled zsh integration
@@ -14,9 +15,13 @@ import Foundation
 public struct AgentHooks: Equatable, Sendable {
     /// The `beam` helper inside Beam.app.
     public let helper: String
+    /// The folder inside Beam.app whose `.agents/hooks.json` agy loads for a
+    /// session it is added to with `--add-dir`.
+    public let antigravity: String
 
-    public init(helper: String) {
+    public init(helper: String, antigravity: String) {
         self.helper = helper
+        self.antigravity = antigravity
     }
 
     /// Variables for a pane's environment: the helper, and each agent's hook
@@ -26,6 +31,8 @@ public struct AgentHooks: Equatable, Sendable {
             "BEAM_CLI": helper,
             "BEAM_CLAUDE_SETTINGS": Self.claudeSettings,
             "BEAM_CODEX_HOOKS": Self.codexConfig,
+            "BEAM_AGY_DIR": antigravity,
+            "BEAM_AGY_SETTINGS": Self.antigravitySettings,
         ]
     }
 
@@ -37,7 +44,8 @@ public struct AgentHooks: Equatable, Sendable {
         switch Agent(command: command) {
         case .claude: arguments = #"--settings "$BEAM_CLAUDE_SETTINGS""#
         case .codex: arguments = #"-c "$BEAM_CODEX_HOOKS""#
-        case .gemini, .antigravity, .kimi, nil: return command
+        case .antigravity: arguments = #"--add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS""#
+        case .gemini, .kimi, nil: return command
         }
         let words = command.split(separator: " ", maxSplits: 1)
         return ([words[0], Substring(arguments)] + words.dropFirst()).joined(separator: " ")
@@ -68,5 +76,14 @@ public struct AgentHooks: Equatable, Sendable {
         let command = handler(.codex).replacing("\"", with: #"\""#)
         let group = #"[{hooks=[{type="command",command="\#(command)"}]}]"#
         return "hooks={" + events.map { "\($0)=\(group)" }.joined(separator: ",") + "}"
+    }()
+
+    /// For `agy --settings`, which refuses hooks: its title command, run
+    /// whenever the session's state changes, is the only sign a permission
+    /// prompt waits or that Esc ended a turn. The helper prints nothing, so
+    /// the title stays as it was. Matched to `AgentHook`'s title reading.
+    public static let antigravitySettings: String = {
+        let command = handler(.antigravity).replacing("\"", with: #"\""#)
+        return #"{"title":{"command":"\#(command)"}}"#
     }()
 }

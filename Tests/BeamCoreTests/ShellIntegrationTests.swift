@@ -13,7 +13,9 @@ final class ShellIntegrationTests {
     private static let integration = root.appending(path: "Resources/shell-integration/zsh").path
     private static let ghostty = root.appending(path: "vendor/ghostty/src/shell-integration/zsh").path
 
-    private let hooks = AgentHooks(helper: "/Applications/Beam.app/Contents/Helpers/beam")
+    private let hooks = AgentHooks(
+        helper: "/Applications/Beam.app/Contents/Helpers/beam",
+        antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks")
     /// This test's home, agents and output, removed when it ends.
     private let folder = FileManager.default.temporaryDirectory.appending(path: "beam-zsh-\(UUID().uuidString)")
     private var home: URL { folder.appending(path: "home") }
@@ -25,7 +27,7 @@ final class ShellIntegrationTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
         // Each stand-in writes what it was started with, an argument a line.
-        for agent in ["claude", "codex"] {
+        for agent in ["claude", "codex", "agy"] {
             let path = bin.appending(path: agent).path
             try "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$BEAM_TEST_OUTPUT\"\n".write(
                 toFile: path, atomically: true, encoding: .utf8)
@@ -85,6 +87,7 @@ final class ShellIntegrationTests {
         for command in [
             "claude", "claude --continue", "claude --resume abc", "claude mcp list", "claude 'fix the bug'",
             "codex", "codex resume --last", "codex exec 'fix the bug'",
+            "agy", "agy --continue", "agy --conversation abc", "agy -i 'fix the bug'",
         ] {
             let typed = try lines(typing: command)
             #expect(typed != nil, "\(command)")
@@ -93,6 +96,11 @@ final class ShellIntegrationTests {
         #expect(
             try lines(typing: "claude --resume abc") == ["--settings", AgentHooks.claudeSettings, "--resume", "abc"])
         #expect(try lines(typing: "codex resume --last") == ["-c", AgentHooks.codexConfig, "resume", "--last"])
+        #expect(
+            try lines(typing: "agy --continue") == [
+                "--add-dir", "/Applications/Beam.app/Contents/Resources/antigravity/hooks", "--settings",
+                AgentHooks.antigravitySettings, "--continue",
+            ])
     }
 
     /// Claude Code reads only the last `--settings` it is given.
@@ -102,10 +110,23 @@ final class ShellIntegrationTests {
         #expect(try lines(typing: "claude -p hi --settings=mine.json") == ["-p", "hi", "--settings=mine.json"])
     }
 
+    /// agy reads only the last `--settings`, so the user's own, after
+    /// Beam's, stands: their pane loses only the waiting state.
+    @Test func antigravitySettingsTheUserPassesThemselvesComeLast() throws {
+        #expect(
+            try lines(typing: "agy --settings mine.json -p hi") == [
+                "--add-dir", "/Applications/Beam.app/Contents/Resources/antigravity/hooks", "--settings",
+                AgentHooks.antigravitySettings, "--settings", "mine.json", "-p", "hi",
+            ])
+    }
+
     @Test func anAgentStartsAsTypedWhereThePaneHasNoHooks() throws {
-        let none: [String: String?] = ["BEAM_CLAUDE_SETTINGS": nil, "BEAM_CODEX_HOOKS": nil]
+        let none: [String: String?] = [
+            "BEAM_CLAUDE_SETTINGS": nil, "BEAM_CODEX_HOOKS": nil, "BEAM_AGY_DIR": nil, "BEAM_AGY_SETTINGS": nil,
+        ]
         #expect(try lines(typing: "claude --continue", replacing: none) == ["--continue"])
         #expect(try lines(typing: "codex resume --last", replacing: none) == ["resume", "--last"])
+        #expect(try lines(typing: "agy --continue", replacing: none) == ["--continue"])
     }
 
     @Test func theUsersOwnFunctionOfTheSameNameReplacesBeams() throws {

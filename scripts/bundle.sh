@@ -60,6 +60,9 @@ share="$root/vendor/ghostty/zig-out/share"
 cp -R "$share/ghostty" "$share/terminfo" "$app/Contents/Resources/"
 # Beam's own zsh integration, which a pane's shell reads before Ghostty's.
 cp -R "$root/Resources/shell-integration" "$app/Contents/Resources/"
+# The folder whose .agents/hooks.json Antigravity loads for the sessions Beam
+# adds it to.
+cp -R "$root/Resources/antigravity" "$app/Contents/Resources/"
 
 # A release ships without debug symbols: they record absolute build paths and
 # serve nothing without the object files they point to. strip warns that it

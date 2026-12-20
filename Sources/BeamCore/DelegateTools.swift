@@ -83,7 +83,8 @@ public struct DelegateTools {
         let path = environment["PATH"] ?? ""
         self.init(
             pane: environment["BEAM_PANE_ID"].flatMap(UUID.init(uuidString:)).map { Pane.ID(uuid: $0) },
-            socket: environment["BEAM_SOCKET"], hooks: AgentHooks(helper: environment["BEAM_CLI"] ?? ""),
+            socket: environment["BEAM_SOCKET"],
+            hooks: AgentHooks(helper: environment["BEAM_CLI"] ?? "", antigravity: environment["BEAM_AGY_DIR"] ?? ""),
             rulesFile: .standard
         ) { agent in
             agent.location(onPath: path, isExecutable: FileManager.default.isExecutableFile(atPath:)) != nil

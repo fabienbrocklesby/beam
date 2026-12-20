@@ -125,7 +125,9 @@ struct AgentLaunchTests {
     // The hooks go in right after the program's name, and the prompt stays
     // last: Claude's `--mcp-config` would read a prompt after it as a file.
     @Test func hooksGoInAfterTheProgramsName() throws {
-        let hooks = AgentHooks(helper: "/Applications/Beam.app/Contents/Helpers/beam")
+        let hooks = AgentHooks(
+            helper: "/Applications/Beam.app/Contents/Helpers/beam",
+            antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks")
         for agent in [Agent.claude, .codex, .antigravity] {
             let command = try #require(agent.launchCommand(model: "m"))
             #expect(Agent(command: command) == agent)
