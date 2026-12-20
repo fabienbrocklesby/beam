@@ -17,6 +17,12 @@ public struct AgentRulesFile: Sendable {
         return AgentRulesFile(url: home.appendingPathComponent(".config/beam/agents.md"))
     }
 
+    /// What the file says now; nil when there is none or it cannot be read,
+    /// and then Beam's defaults hold. Blocks on the disk.
+    public func text() -> String? {
+        try? String(contentsOf: url, encoding: .utf8)
+    }
+
     /// Writes Beam's defaults unless a file is already there, so opening the
     /// rules always finds something to edit and never loses a user's file.
     /// Blocks on the disk.
