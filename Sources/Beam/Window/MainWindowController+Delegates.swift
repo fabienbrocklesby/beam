@@ -56,13 +56,15 @@ extension MainWindowController {
         return true
     }
 
-    /// The session in `pane` has ended. A pane's terminal closes with its
-    /// session, but a delegate in a workspace not shown since has none.
+    /// The session in `pane` has ended, and a delegate's pane goes with it.
+    /// Its terminal would hold the last screen until a key is pressed, and in
+    /// a workspace not shown since it has none to press one in.
     func sessionEnded(in pane: Pane.ID) {
         guard delegates[pane] != nil else { return }
         delegates.forget(pane)
-        guard paneViews[pane] == nil else { return }
-        update(movesKeyboardFocus: false) { $0.closePane(pane) }
+        let keyboard = window?.firstResponder as? NSView
+        let hadKeyboard = paneViews[pane].map { keyboard?.isDescendant(of: $0) == true } ?? false
+        update(movesKeyboardFocus: hadKeyboard) { $0.closePane(pane) }
     }
 
     /// Whether a finished turn in `pane` is another agent's to read, which
