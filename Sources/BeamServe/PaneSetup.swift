@@ -29,10 +29,11 @@ nonisolated struct PaneSetup: Sendable {
             .merging(terminal) { $1 }
             .merging(integration) { $1 }
         let helper = bundle.appending(path: "Contents/Helpers/beam").path
-        let antigravity = resources.appending(path: "antigravity/hooks").path
+        // A phone's sessions cannot ask each other until it lists delegates.
+        let antigravity = resources.appending(path: "antigravity").path
         hooks =
             FileManager.default.isExecutableFile(atPath: helper)
-            ? AgentHooks(helper: helper, antigravity: antigravity) : nil
+            ? AgentHooks(helper: helper, antigravity: antigravity, delegates: false) : nil
     }
 
     /// `request` as a pane would start, reporting to the beamd at `socket`:

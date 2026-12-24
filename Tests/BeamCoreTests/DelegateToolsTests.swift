@@ -33,7 +33,7 @@ struct DelegateToolsTests {
             pane: caller, socket: beamd.path,
             hooks: AgentHooks(
                 helper: "/Applications/Beam.app/Contents/Helpers/beam",
-                antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks"),
+                antigravity: "/Applications/Beam.app/Contents/Resources/antigravity", delegates: true),
             rulesFile: AgentRulesFile(url: beamd.directory.appending(path: "agents.md")), limits: limits
         ) { !missing.contains($0) }
     }
@@ -87,7 +87,9 @@ struct DelegateToolsTests {
                 "BEAM_DELEGATION=ask",
             ])
         #expect(
-            create.initialInput == #"codex -c "$BEAM_CODEX_HOOKS" -c model_reasoning_effort=high "$BEAM_PROMPT""# + "\r"
+            create.initialInput
+                == #"codex -c "$BEAM_CODEX_HOOKS" -c "$BEAM_CODEX_MCP" -c model_reasoning_effort=high "$BEAM_PROMPT""#
+                + "\r"
         )
     }
 
@@ -96,7 +98,7 @@ struct DelegateToolsTests {
         let beamd = try beamd()
         _ = await tools(beamd).call("ask", ["agent": "claude", "prompt": "Plan it.", "wait": false])
         let input = try #require(creates(beamd).first?.initialInput)
-        let prefix = #"claude --settings "$BEAM_CLAUDE_SETTINGS" --session-id "#
+        let prefix = #"claude --mcp-config "$BEAM_CLAUDE_MCP" --settings "$BEAM_CLAUDE_SETTINGS" --session-id "#
         let suffix = #" "$BEAM_PROMPT""# + "\r"
         #expect(input.hasPrefix(prefix))
         #expect(input.hasSuffix(suffix))
@@ -137,7 +139,7 @@ struct DelegateToolsTests {
             pane: nil, socket: nil,
             hooks: AgentHooks(
                 helper: "/Applications/Beam.app/Contents/Helpers/beam",
-                antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks"),
+                antigravity: "/Applications/Beam.app/Contents/Resources/antigravity", delegates: true),
             rulesFile: AgentRulesFile(url: URL(filePath: "/Users/me/.config/beam/agents.md"))
         ) { _ in true }
         for name in ["agents", "ask", "wait", "read", "close", "handoff"] {

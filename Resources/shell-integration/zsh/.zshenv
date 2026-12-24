@@ -18,8 +18,12 @@ if [[ -o 'interactive' ]]; then
     function claude {
         'builtin' 'emulate' '-L' 'zsh'
         # Claude Code reads only the last --settings, so one that is already
-        # there stands: the user's own, or the one Beam typed.
-        if [[ -n ${BEAM_CLAUDE_SETTINGS-} && ${@[(I)--settings(|=*)]} -eq 0 ]]; then
+        # there stands: the user's own, or the one Beam typed. Beam's MCP
+        # server, with agents asking each other, comes first: --mcp-config
+        # takes every word up to the next option, and --settings is one.
+        if [[ -n ${BEAM_CLAUDE_MCP-} && ${@[(Ie)$BEAM_CLAUDE_MCP]} -eq 0 ]]; then
+            'builtin' 'command' claude --mcp-config "$BEAM_CLAUDE_MCP" --settings "$BEAM_CLAUDE_SETTINGS" "$@"
+        elif [[ -n ${BEAM_CLAUDE_SETTINGS-} && ${@[(I)--settings(|=*)]} -eq 0 ]]; then
             'builtin' 'command' claude --settings "$BEAM_CLAUDE_SETTINGS" "$@"
         else
             'builtin' 'command' claude "$@"
@@ -28,11 +32,14 @@ if [[ -o 'interactive' ]]; then
 
     function codex {
         'builtin' 'emulate' '-L' 'zsh'
+        'builtin' 'local' '-a' 'added'
         if [[ -n ${BEAM_CODEX_HOOKS-} && ${@[(Ie)$BEAM_CODEX_HOOKS]} -eq 0 ]]; then
-            'builtin' 'command' codex -c "$BEAM_CODEX_HOOKS" "$@"
-        else
-            'builtin' 'command' codex "$@"
+            added+=(-c "$BEAM_CODEX_HOOKS")
         fi
+        if [[ -n ${BEAM_CODEX_MCP-} && ${@[(Ie)$BEAM_CODEX_MCP]} -eq 0 ]]; then
+            added+=(-c "$BEAM_CODEX_MCP")
+        fi
+        'builtin' 'command' codex "${added[@]}" "$@"
     }
 
     # agy reads only the last --settings, so the user's own, after Beam's,

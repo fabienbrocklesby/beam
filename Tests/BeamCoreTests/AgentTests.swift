@@ -127,7 +127,7 @@ struct AgentLaunchTests {
     @Test func hooksGoInAfterTheProgramsName() throws {
         let hooks = AgentHooks(
             helper: "/Applications/Beam.app/Contents/Helpers/beam",
-            antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks")
+            antigravity: "/Applications/Beam.app/Contents/Resources/antigravity", delegates: false)
         for agent in [Agent.claude, .codex, .antigravity] {
             let command = try #require(agent.launchCommand(model: "m"))
             #expect(Agent(command: command) == agent)

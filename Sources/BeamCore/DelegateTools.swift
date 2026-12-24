@@ -84,7 +84,10 @@ public struct DelegateTools {
         self.init(
             pane: environment["BEAM_PANE_ID"].flatMap(UUID.init(uuidString:)).map { Pane.ID(uuid: $0) },
             socket: environment["BEAM_SOCKET"],
-            hooks: AgentHooks(helper: environment["BEAM_CLI"] ?? "", antigravity: environment["BEAM_AGY_DIR"] ?? ""),
+            // Only `typed` is used, which names variables, not paths. The
+            // server runs only for a caller started with agents asking each
+            // other, and a delegate starts from that caller's environment.
+            hooks: AgentHooks(helper: environment["BEAM_CLI"] ?? "", antigravity: "", delegates: true),
             rulesFile: .standard
         ) { agent in
             agent.location(onPath: path, isExecutable: FileManager.default.isExecutableFile(atPath:)) != nil

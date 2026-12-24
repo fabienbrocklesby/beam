@@ -15,7 +15,11 @@ final class ShellIntegrationTests {
 
     private let hooks = AgentHooks(
         helper: "/Applications/Beam.app/Contents/Helpers/beam",
-        antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks")
+        antigravity: "/Applications/Beam.app/Contents/Resources/antigravity", delegates: false)
+    /// With Let Agents Ask Each Other on.
+    private let delegating = AgentHooks(
+        helper: "/Applications/Beam.app/Contents/Helpers/beam",
+        antigravity: "/Applications/Beam.app/Contents/Resources/antigravity", delegates: true)
     /// This test's home, agents and output, removed when it ends.
     private let folder = FileManager.default.temporaryDirectory.appending(path: "beam-zsh-\(UUID().uuidString)")
     private var home: URL { folder.appending(path: "home") }
@@ -43,7 +47,8 @@ final class ShellIntegrationTests {
     /// starts as a pane's does, or nil when it leaves none. Whatever the
     /// integration prints stays out of it.
     private func lines(
-        typing line: String, interactive: Bool = true, replacing replaced: [String: String?] = [:]
+        typing line: String, interactive: Bool = true, hooks: AgentHooks? = nil,
+        replacing replaced: [String: String?] = [:]
     ) throws -> [String]? {
         try? FileManager.default.removeItem(at: output)
         var environment = [
@@ -51,7 +56,7 @@ final class ShellIntegrationTests {
             "PATH": folder.appending(path: "bin").path + ":/usr/bin:/bin",
             "BEAM_TEST_OUTPUT": output.path,
         ]
-        environment.merge(hooks.environment) { $1 }
+        environment.merge((hooks ?? self.hooks).environment) { $1 }
         environment.merge(
             PaneEnvironment.shellIntegration(
                 shell: "/bin/zsh", zdotdir: nil, directory: Self.integration, ghostty: Self.ghostty)
@@ -100,6 +105,44 @@ final class ShellIntegrationTests {
             try lines(typing: "agy --continue") == [
                 "--add-dir", "/Applications/Beam.app/Contents/Resources/antigravity/hooks", "--settings",
                 AgentHooks.antigravitySettings, "--continue",
+            ])
+    }
+
+    @Test func withAgentsAskingEachOtherAnAgentTypedByHandGetsBeamsServerToo() throws {
+        for command in [
+            "claude", "claude --continue", "claude 'fix the bug'", "claude --settings mine.json -p hi", "codex",
+            "codex resume --last", "agy --continue",
+        ] {
+            let typed = try lines(typing: command, hooks: delegating)
+            #expect(typed != nil, "\(command)")
+            #expect(typed == (try lines(typing: delegating.typed(command), hooks: delegating)), "\(command)")
+        }
+        // A prompt after --mcp-config would be read as a config: --settings
+        // closes the list first.
+        #expect(
+            try lines(typing: "claude 'fix the bug'", hooks: delegating) == [
+                "--mcp-config", try #require(delegating.environment["BEAM_CLAUDE_MCP"]), "--settings",
+                AgentHooks.claudeSettings, "fix the bug",
+            ])
+        #expect(
+            try lines(typing: "codex resume --last", hooks: delegating) == [
+                "-c", AgentHooks.codexConfig, "-c", try #require(delegating.environment["BEAM_CODEX_MCP"]), "resume",
+                "--last",
+            ])
+        #expect(
+            try lines(typing: "agy", hooks: delegating) == [
+                "--add-dir", "/Applications/Beam.app/Contents/Resources/antigravity/mcp", "--settings",
+                AgentHooks.antigravitySettings,
+            ])
+    }
+
+    /// Claude Code reads only the last `--settings` it is given, so the
+    /// user's own, after Beam's, stands.
+    @Test func withAgentsAskingEachOtherTheUsersOwnSettingsStillStand() throws {
+        #expect(
+            try lines(typing: "claude --settings mine.json -p hi", hooks: delegating) == [
+                "--mcp-config", try #require(delegating.environment["BEAM_CLAUDE_MCP"]), "--settings",
+                AgentHooks.claudeSettings, "--settings", "mine.json", "-p", "hi",
             ])
     }
 

@@ -5,12 +5,18 @@ import Testing
 struct AgentHooksTests {
     let hooks = AgentHooks(
         helper: "/Applications/Beam.app/Contents/Helpers/beam",
-        antigravity: "/Applications/Beam.app/Contents/Resources/antigravity/hooks")
+        antigravity: "/Applications/Beam.app/Contents/Resources/antigravity", delegates: false)
+    /// With Let Agents Ask Each Other on.
+    let delegating = AgentHooks(
+        helper: "/Applications/Beam.app/Contents/Helpers/beam",
+        antigravity: "/Applications/Beam.app/Contents/Resources/antigravity", delegates: true)
 
-    /// The folder in the repository that bundle.sh copies into Beam.app.
-    private static let antigravityFolder = URL(filePath: #filePath)
+    /// The folders in the repository that bundle.sh copies into Beam.app.
+    private static let antigravity = URL(filePath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appending(path: "Resources/antigravity/hooks")
+        .appending(path: "Resources/antigravity")
+    private static let antigravityFolder = antigravity.appending(path: "hooks")
+    private static let antigravityMCPFolder = antigravity.appending(path: "mcp")
 
     @Test func panesLearnTheHelperAndHowEachAgentLoadsItsHooks() {
         let environment = hooks.environment
@@ -19,6 +25,40 @@ struct AgentHooksTests {
         #expect(environment["BEAM_CODEX_HOOKS"] == AgentHooks.codexConfig)
         #expect(environment["BEAM_AGY_DIR"] == "/Applications/Beam.app/Contents/Resources/antigravity/hooks")
         #expect(environment["BEAM_AGY_SETTINGS"] == AgentHooks.antigravitySettings)
+        #expect(environment["BEAM_CLAUDE_MCP"] == nil)
+        #expect(environment["BEAM_CODEX_MCP"] == nil)
+    }
+
+    // Off, nothing starts Beam's MCP server; on, every agent gets it per
+    // launch, beside the user's own servers.
+    @Test func withAgentsAskingEachOtherPanesLearnHowEachLoadsBeamsServer() throws {
+        let environment = delegating.environment
+        #expect(environment["BEAM_CLAUDE_SETTINGS"] == AgentHooks.claudeSettings)
+        #expect(environment["BEAM_CODEX_HOOKS"] == AgentHooks.codexConfig)
+        let claude = try JSONDecoder().decode(
+            JSONValue.self, from: Data(try #require(environment["BEAM_CLAUDE_MCP"]).utf8))
+        #expect(
+            claude == [
+                "mcpServers": ["beam": ["command": "/Applications/Beam.app/Contents/Helpers/beam", "args": ["mcp"]]]
+            ])
+        #expect(
+            environment["BEAM_CODEX_MCP"]
+                == #"mcp_servers.beam={command="/Applications/Beam.app/Contents/Helpers/beam",args=["mcp"],env_vars=["BEAM_PANE_ID","BEAM_SOCKET"],tool_timeout_sec=3600}"#
+        )
+        #expect(environment["BEAM_AGY_DIR"] == "/Applications/Beam.app/Contents/Resources/antigravity/mcp")
+    }
+
+    // The helper's path is written into JSON and TOML, which quote alike.
+    @Test func aHelperPathOfAnyCharactersIsQuoted() throws {
+        let helper = "/Users/me/My \"Apps\"\\\u{7}/Beam.app/Contents/Helpers/beam"
+        let environment = AgentHooks(helper: helper, antigravity: "/a", delegates: true).environment
+        let claude = try JSONDecoder().decode(
+            JSONValue.self, from: Data(try #require(environment["BEAM_CLAUDE_MCP"]).utf8))
+        #expect(claude == ["mcpServers": ["beam": ["command": .string(helper), "args": ["mcp"]]]])
+        #expect(
+            environment["BEAM_CODEX_MCP"]?.hasPrefix(
+                #"mcp_servers.beam={command="/Users/me/My \"Apps\"\\\u0007/Beam.app/"#)
+                == true)
     }
 
     @Test func agentsThatTakeHooksGetThemRightAfterTheirProgramName() {
@@ -30,6 +70,18 @@ struct AgentHooksTests {
         #expect(hooks.typed("agy") == agy)
         #expect(hooks.typed("agy --continue") == agy + " --continue")
         #expect(hooks.typed(#"agy --effort low -i "$BEAM_PROMPT""#) == agy + #" --effort low -i "$BEAM_PROMPT""#)
+    }
+
+    // Claude's --mcp-config takes every word up to the next option, so
+    // --settings follows it. Codex's hooks keep their own -c, and their
+    // trust. agy's folder carries the server.
+    @Test func withAgentsAskingEachOtherBeamsServerGoesInBesideTheHooks() {
+        #expect(
+            delegating.typed("claude --resume abc")
+                == #"claude --mcp-config "$BEAM_CLAUDE_MCP" --settings "$BEAM_CLAUDE_SETTINGS" --resume abc"#)
+        #expect(delegating.typed("codex") == #"codex -c "$BEAM_CODEX_HOOKS" -c "$BEAM_CODEX_MCP""#)
+        #expect(delegating.typed("agy") == hooks.typed("agy"))
+        #expect(delegating.typed("npm run dev") == "npm run dev")
     }
 
     @Test func otherCommandsAreTypedAsTheyAre() {
@@ -85,6 +137,22 @@ struct AgentHooksTests {
             ]
         ]
         #expect(try JSONDecoder().decode(JSONValue.self, from: data) == expected)
+    }
+
+    /// The folder agy gets with Let Agents Ask Each Other on: the same hooks,
+    /// Beam's server, and its instructions as a rule, since agy drops an MCP
+    /// server's `instructions`. agy runs a server's command without a shell.
+    @MainActor
+    @Test func theAntigravityMCPFolderAddsBeamsServerAndItsInstructions() throws {
+        let agents = Self.antigravityMCPFolder.appending(path: ".agents")
+        #expect(
+            try Data(contentsOf: agents.appending(path: "hooks.json"))
+                == Data(contentsOf: Self.antigravityFolder.appending(path: ".agents/hooks.json")))
+        let servers = try JSONDecoder().decode(
+            JSONValue.self, from: Data(contentsOf: agents.appending(path: "mcp_config.json")))
+        #expect(servers == ["mcpServers": ["beam": ["command": "/bin/sh", "args": ["-c", #"exec "$BEAM_CLI" mcp"#]]]])
+        let rules = try String(contentsOf: agents.appending(path: "rules/AGENTS.md"), encoding: .utf8)
+        #expect(rules.contains(DelegateTools.instructions))
     }
 
     // An MCP server or rules there would reach every agy Beam starts, with
