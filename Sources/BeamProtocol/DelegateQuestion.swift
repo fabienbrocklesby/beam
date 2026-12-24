@@ -16,13 +16,26 @@ public struct DelegateQuestion: Codable, Equatable, Sendable {
     public var pane: PaneID
     public var agent: Agent
     public var delegation: Delegation
+    /// The agent that asks; nil when its hooks have not said.
+    public var asker: Agent?
+    /// Where the delegate will run.
+    public var folder: String
     /// What the delegate will be asked, or the brief it is handed.
     public var prompt: String
+    /// Whether the user's rules have Beam ask only before the first delegate
+    /// in a workspace, so that allowing this one allows the ones after it.
+    public var firstInWorkspace: Bool
 
-    public init(pane: PaneID, agent: Agent, delegation: Delegation, prompt: String) {
+    public init(
+        pane: PaneID, agent: Agent, delegation: Delegation, asker: Agent? = nil, folder: String, prompt: String,
+        firstInWorkspace: Bool = false
+    ) {
         self.pane = pane
         self.agent = agent
         self.delegation = delegation
+        self.asker = asker
+        self.folder = folder
         self.prompt = prompt
+        self.firstInWorkspace = firstInWorkspace
     }
 }

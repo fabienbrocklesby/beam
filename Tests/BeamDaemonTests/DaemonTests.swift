@@ -539,7 +539,9 @@ struct DaemonTests {
 
     /// What an agent's helper asks before it starts a delegate.
     private func question(for pane: Pane.ID) -> DelegateQuestion {
-        DelegateQuestion(pane: pane, agent: .codex, delegation: askedByClaude, prompt: "Review the diff")
+        DelegateQuestion(
+            pane: pane, agent: .codex, delegation: askedByClaude, asker: .claude, folder: "/Users/me",
+            prompt: "Review the diff")
     }
 
     /// Beam's connection, which asks the user, once beamd has taken that.

@@ -248,13 +248,16 @@ public struct DelegateTools {
         }
         let pane = Pane.ID()
         let delegation = Delegation(caller: link.me.pane, kind: kind, depth: depth)
+        let folder = link.me.folder ?? FileManager.default.currentDirectoryPath
         if rules.confirm != .never {
             try await confirm(
-                DelegateQuestion(pane: pane, agent: agent, delegation: delegation, prompt: prompt), on: link.control,
-                before: deadline)
+                DelegateQuestion(
+                    pane: pane, agent: agent, delegation: delegation,
+                    asker: link.me.reports.last?.agent ?? link.me.agent, folder: folder, prompt: prompt,
+                    firstInWorkspace: rules.confirm == .first), on: link.control, before: deadline)
         }
         let create = ControlRequest.Create(
-            pane: pane, folder: link.me.folder ?? FileManager.default.currentDirectoryPath,
+            pane: pane, folder: folder,
             environment: [
                 "BEAM_PANE_ID=\(pane)", "\(Agent.promptVariable)=\(prompt)", "BEAM_DELEGATION=\(kind.rawValue)",
             ],

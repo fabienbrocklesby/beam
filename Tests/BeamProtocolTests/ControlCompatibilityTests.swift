@@ -238,12 +238,13 @@ struct ControlCompatibilityTests {
         let pane = try pane()
         let json = """
             [{"confirm":{"_0":{"pane":"\(id)","agent":"codex",\
-            "delegation":{"caller":"\(id)","kind":"ask","depth":1},"prompt":"Review the diff"}}},\
+            "delegation":{"caller":"\(id)","kind":"ask","depth":1},"asker":"claude","folder":"/Users/me",\
+            "prompt":"Review the diff","firstInWorkspace":true}}},\
             {"confirms":{}},{"decide":{"pane":"\(id)","allowed":true}}]
             """
         let question = DelegateQuestion(
-            pane: pane, agent: .codex, delegation: Delegation(caller: pane, kind: .ask, depth: 1),
-            prompt: "Review the diff")
+            pane: pane, agent: .codex, delegation: Delegation(caller: pane, kind: .ask, depth: 1), asker: .claude,
+            folder: "/Users/me", prompt: "Review the diff", firstInWorkspace: true)
         let requests = [ControlRequest.confirm(question), .confirms, .decide(pane: pane, allowed: true)]
         #expect(try decode([ControlRequest].self, from: json) == requests)
         #expect(requests.map(\.feature) == [.confirm, .confirm, .confirm])

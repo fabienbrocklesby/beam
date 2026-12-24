@@ -17,8 +17,8 @@ struct ControlMessageTests {
             foreground: TerminalColors.Color(red: 220, green: 221, blue: 222),
             background: TerminalColors.Color(red: 10, green: 11, blue: 12))
         let question = DelegateQuestion(
-            pane: pane, agent: .codex, delegation: Delegation(caller: PaneID(), kind: .ask, depth: 1),
-            prompt: "Review the diff")
+            pane: pane, agent: .codex, delegation: Delegation(caller: PaneID(), kind: .ask, depth: 1), asker: .claude,
+            folder: "/Users/me/Code", prompt: "Review the diff", firstInWorkspace: true)
         let requests = [
             ControlRequest.list, .end(pane: pane), .endAll, .watch, .create(create), .create(shell), .claim(pane: pane),
             .colors(colors), .host, .agents, .folders, .listing(folder: "/Users/me/Code"),
@@ -59,7 +59,7 @@ struct ControlMessageTests {
             .confirm(
                 DelegateQuestion(
                     pane: pane, agent: .claude, delegation: Delegation(caller: PaneID(), kind: .handoff, depth: 2),
-                    prompt: "Finish the release")),
+                    folder: "/Users/me/Code", prompt: "Finish the release")),
             .confirmed(pane: pane, answer: .allowed), .confirmed(pane: pane, answer: .declined),
             .confirmed(pane: pane, answer: .unavailable), .confirmed(pane: pane, answer: .withdrawn),
         ]

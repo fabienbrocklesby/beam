@@ -215,6 +215,9 @@ struct DelegateToolsTests {
         #expect(question.agent == .codex)
         #expect(question.prompt == "Review the diff.")
         #expect(question.delegation == Delegation(caller: caller, kind: .ask, depth: 1))
+        #expect(question.asker == .claude)
+        #expect(question.folder == folder)
+        #expect(!question.firstInWorkspace)
 
         answer = .unavailable
         let unavailable = await tools.call("ask", ["agent": "codex", "prompt": "Review the diff."])
@@ -236,6 +239,13 @@ struct DelegateToolsTests {
         #expect(reply.isError)
         #expect(creates(beamd).isEmpty)
         await beamd.changes.wait(for: "the question withdrawn") { beamd.closed == 1 }
+        // Beam reads no rules itself: the question says one answer will do
+        // for the workspace.
+        let first = beamd.requests { request -> Bool? in
+            guard case .confirm(let question) = request else { return nil }
+            return question.firstInWorkspace
+        }
+        #expect(first == [true])
     }
 
     // MARK: Waiting
