@@ -103,14 +103,23 @@ struct AgentActivityTests {
 
     @Test func aWorkspaceShowsItsMostUrgentPane() {
         var activity = AgentActivity()
-        #expect(activity.summary(of: [first, second, third]) == nil)
+        #expect(activity.mostUrgent(of: [first, second, third]) == nil)
         activity.apply(.working, from: .claude, to: first)
-        #expect(activity.summary(of: [first, second, third]) == .working)
+        #expect(activity.mostUrgent(of: [first, second, third]) == first)
         activity.apply(.done(message: "Done."), from: .claude, to: second)
-        #expect(activity.summary(of: [first, second, third]) == .done(message: "Done."))
+        #expect(activity.mostUrgent(of: [first, second, third]) == second)
         activity.apply(.waiting(message: "Question"), from: .claude, to: third)
-        #expect(activity.summary(of: [first, second, third]) == .waiting(message: "Question"))
-        #expect(activity.summary(of: [first]) == .working)
+        #expect(activity.mostUrgent(of: [first, second, third]) == third)
+        #expect(activity.mostUrgent(of: [first]) == first)
+    }
+
+    /// An agent waiting on its delegate comes first in the workspace, and is
+    /// the one the workspace speaks for while both work.
+    @Test func theFirstOfEquallyUrgentPanesWins() {
+        var activity = AgentActivity()
+        activity.apply(.working, from: .codex, to: second)
+        activity.apply(.working, from: .claude, to: first)
+        #expect(activity.mostUrgent(of: [first, second]) == first)
     }
 
     @Test func theNextPaneNeedingYouComesAfterTheCurrentOneAndWrapsRound() {

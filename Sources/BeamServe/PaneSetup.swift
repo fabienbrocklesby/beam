@@ -29,7 +29,8 @@ nonisolated struct PaneSetup: Sendable {
             .merging(terminal) { $1 }
             .merging(integration) { $1 }
         let helper = bundle.appending(path: "Contents/Helpers/beam").path
-        // A phone's sessions cannot ask each other until it lists delegates.
+        // A phone's sessions cannot ask each other: the user would be asked
+        // on the Mac, and none has a pane there for a delegate to go beside.
         let antigravity = resources.appending(path: "antigravity").path
         hooks =
             FileManager.default.isExecutableFile(atPath: helper)

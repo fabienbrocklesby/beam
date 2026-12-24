@@ -2,8 +2,8 @@ import AppKit
 import BeamCore
 import BeamProtocol
 
-// Agents asking each other for help: the switch, the rules, and the question
-// to the user before one starts another.
+// Agents asking each other for help: the switch, the rules, the question to
+// the user before one starts another, and the panes of those that started.
 extension MainWindowController {
     /// Agents > Let Agents Ask Each Other. A pane keeps what it started
     /// with, so this reaches the panes opened from now on.
@@ -28,6 +28,48 @@ extension MainWindowController {
                 }
             }
         }
+    }
+
+    // MARK: Their panes
+
+    /// Shows each delegate among `sessions` that has no pane yet beside its
+    /// caller, those it asked in turn after it.
+    func showDelegates(among sessions: [ControlEvent.Session]) {
+        let depth = { (session: ControlEvent.Session) in session.delegation?.depth ?? 0 }
+        for session in sessions.sorted(by: { depth($0) < depth($1) }) { showDelegate(session) }
+    }
+
+    /// Shows the delegate in `session` beside its caller, once, and says
+    /// whether it could: not when its caller has no pane. Only a handoff
+    /// takes the keyboard, and only from the workspace it is in.
+    @discardableResult
+    func showDelegate(_ session: ControlEvent.Session) -> Bool {
+        guard let delegation = session.delegation else { return true }
+        delegates.record(session)
+        restore.add(session.pane)
+        let siblings = delegates.panes(askedBy: delegation.caller)
+        let bounds = paneBounds
+        var next = store
+        guard next.openDelegate(session, siblings: siblings, bounds: bounds) else { return false }
+        let isSelected = next.workspaceID(containing: session.pane) == next.selection
+        update(movesKeyboardFocus: delegation.kind == .handoff && isSelected) { $0 = next }
+        return true
+    }
+
+    /// The session in `pane` has ended. A pane's terminal closes with its
+    /// session, but a delegate in a workspace not shown since has none.
+    func sessionEnded(in pane: Pane.ID) {
+        guard delegates[pane] != nil else { return }
+        delegates.forget(pane)
+        guard paneViews[pane] == nil else { return }
+        update(movesKeyboardFocus: false) { $0.closePane(pane) }
+    }
+
+    /// Whether a finished turn in `pane` is another agent's to read, which
+    /// it is while the one that asked still has a pane.
+    func answersAnotherAgent(_ pane: Pane.ID) -> Bool {
+        guard delegates.answersItsCaller(pane), let caller = delegates[pane]?.caller else { return false }
+        return store.workspaceID(containing: caller) != nil
     }
 
     // MARK: Asking the user

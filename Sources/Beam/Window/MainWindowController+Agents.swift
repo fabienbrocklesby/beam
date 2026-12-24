@@ -14,7 +14,11 @@ extension MainWindowController {
             update(movesKeyboardFocus: false) { $0.agentStarted(report.agent, session: session, in: report.pane) }
         }
         if let lookup = turnFiles.record(report) { showPreviews(of: lookup, in: report.pane) }
-        let needsUser = activity.apply(report.event, from: report.agent, to: report.pane)
+        var needsUser = activity.apply(report.event, from: report.agent, to: report.pane)
+        if case .done = report.event, answersAnotherAgent(report.pane) {
+            activity.acknowledge(report.pane)
+            needsUser = false
+        }
         acknowledgeFocusedPane()
         showSidebar()
         // In front, the sidebar says it.
@@ -23,6 +27,18 @@ extension MainWindowController {
         {
             notifier.post(state, from: report.agent, in: report.pane, of: workspace)
         }
+    }
+
+    /// What names the agent in `pane`: "Claude", or "Codex, for Claude" for
+    /// one that Claude asked, while Claude still runs. Nil when it runs none.
+    func agentLabel(of pane: Pane) -> String? {
+        let agent = { [activity] (pane: Pane) in
+            activity.agent(in: pane.id) ?? pane.command.flatMap(Agent.init(command:))
+        }
+        let caller = delegates[pane.id].flatMap { delegation in
+            store.workspaces.lazy.compactMap { $0.tree.pane(delegation.caller) }.first
+        }
+        return agent(pane)?.name(askedBy: caller.flatMap(agent))
     }
 
     /// A finished turn in the pane the user is looking at needs nothing more

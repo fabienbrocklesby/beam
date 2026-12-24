@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var daemon: DaemonClient?
     /// The saved store, held until beamd says which of its sessions live.
     private var restoring: (store: WorkspaceStore, loaded: Bool)?
+    /// Whether beamd tells this Beam as sessions start, change and end.
+    private var watches = false
     /// Files and folders asked for before the window opens on beamd's
     /// answer: Finder sends them before `applicationDidFinishLaunching`.
     private var pendingOpens: [(url: URL, isFolder: Bool)] = []
@@ -61,10 +63,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch event {
         case .sessions(let sessions, let supports):
             guard let restoring else { return }
+            // Asked to watch before the list the window opens on, so no
+            // session starts unheard between the two. An older beamd hangs up
+            // on a request it does not know, here and below.
+            if !watches, supports?.contains(.watch) == true {
+                watches = true
+                daemon?.send(.watch)
+                daemon?.send(.list)
+                return
+            }
             self.restoring = nil
             openWindow(restoring.store, sessions: sessions, stateLoaded: restoring.loaded)
-            // With a window to ask in. An older beamd hangs up on a request
-            // it does not know.
+            // With a window to ask in.
             if supports?.contains(.confirm) == true { daemon?.send(.confirms) }
         case .report(let report):
             windowController?.handle(report)
@@ -73,10 +83,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .confirmed(let pane, _):
             // Only ever withdrawn: the other answers go to the agent.
             windowController?.withdrawQuestion(about: pane)
-        case .started, .changed, .ended:
-            // Sent only to a connection that asked to watch, and this one
-            // has not.
-            break
+        case .started(let session):
+            // One whose caller closed as it started would run on unseen.
+            if windowController?.showDelegate(session) == false { daemon?.send(.end(pane: session.pane)) }
+        case .changed(let session):
+            // The user may have taken a delegate over.
+            windowController?.delegates.record(session)
+        case .ended(let pane):
+            windowController?.sessionEnded(in: pane)
         case .host, .agents, .folders, .listing:
             // beam-serve's answers to a device, which beamd never sends.
             break
@@ -98,8 +112,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Rebuilds the saved workspaces: panes with a live session attach to it,
-    /// what their agents reported while Beam was not running shows in the
-    /// sidebar, and sessions no pane wants are ended.
+    /// delegates started while Beam was not running get panes, what agents
+    /// reported meanwhile shows in the sidebar, and sessions no pane wants
+    /// are ended.
     private func openWindow(_ store: WorkspaceStore, sessions: [ControlEvent.Session], stateLoaded: Bool) {
         let restore = SessionRestore(sessions: sessions)
         let controller = MainWindowController(
@@ -107,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updatesMenu: agentsMenu.makeMenu(pullDown: true), hooks: daemon == nil ? nil : agentHooks(), daemon: daemon,
             restore: restore, notifier: notifier)
         windowController = controller
+        controller.showDelegates(among: sessions)
         for report in restore.reports { controller.handle(report, notifies: false) }
         for pane in restore.orphans(in: controller.store, stateLoaded: stateLoaded) {
             daemon?.send(.end(pane: pane))

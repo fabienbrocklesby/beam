@@ -46,12 +46,16 @@ public struct AgentActivity: Equatable, Sendable {
         agents[pane] = nil
     }
 
-    /// The most urgent state among `panes`, the first of them on a tie.
-    public func summary(of panes: [Pane.ID]) -> AgentState? {
-        panes.compactMap { states[$0] }.reduce(nil) { best, state in
-            guard let best, best.urgency >= state.urgency else { return state }
-            return best
+    /// The one of `panes` with the most urgent state, the first of them on a
+    /// tie. Nil when none has a state.
+    public func mostUrgent(of panes: [Pane.ID]) -> Pane.ID? {
+        var best: (pane: Pane.ID, urgency: Int)?
+        for pane in panes {
+            guard let urgency = states[pane]?.urgency else { continue }
+            if let best, best.urgency >= urgency { continue }
+            best = (pane, urgency)
         }
+        return best?.pane
     }
 
     /// The first pane after `current` in `order` whose agent needs the user,

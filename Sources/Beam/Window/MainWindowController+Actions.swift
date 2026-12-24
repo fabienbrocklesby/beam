@@ -268,10 +268,9 @@ extension MainWindowController: NSMenuItemValidation {
                         target: .pane(pane.id), title: (document as NSString).lastPathComponent,
                         detail: workspace.name, symbol: "doc.text")
                 }
-                let agent = activity.agent(in: pane.id) ?? pane.command.flatMap(Agent.init(command:))
                 let directory = pane.workingDirectory ?? workspace.folder
                 let title =
-                    agent?.name ?? workspace.relativeName(of: directory)
+                    agentLabel(of: pane) ?? workspace.relativeName(of: directory)
                     ?? (directory as NSString).abbreviatingWithTildeInPath
                 return SwitcherViewController.Item(
                     target: .pane(pane.id), title: title, detail: workspace.name,

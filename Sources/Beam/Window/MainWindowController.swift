@@ -24,8 +24,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let agentHooks: AgentHooks?
     /// Runs every pane's session; nil when panes run their shell themselves.
     let daemon: DaemonClient?
-    /// Which restored panes attach to a session that outlived the last Beam.
-    private let restore: SessionRestore
+    /// Which panes attach to a session that runs already: one that outlived
+    /// the last Beam, or an agent's delegate.
+    var restore: SessionRestore
     /// What each pane's agent last reported.
     var activity = AgentActivity() {
         didSet {
@@ -38,6 +39,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var turnFiles = TurnFiles(home: NSHomeDirectory())
     /// The files each pane's tray shows, from its agent's last reply.
     var previews: [Pane.ID: [URL]] = [:]
+    /// Which panes' sessions one agent asked for on another's behalf.
+    var delegates = Delegates()
     /// What agents ask the user before one starts another.
     var questions = DelegateQuestions()
     /// The sheet asking the first of them, by the pane it is about.
@@ -148,6 +151,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func workspaceView(for id: Workspace.ID) -> WorkspaceView? { workspaceViews[id] }
+
+    /// The space every workspace's panes share, shown or not.
+    var paneBounds: CGRect { CGRect(origin: .zero, size: content.safeAreaRect.size) }
 
     /// Shows the title bar's update button while an update waits.
     func showUpdates() {
@@ -265,8 +271,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func showSidebar() {
-        let agents = store.sidebar.reduce(into: [Workspace.ID: AgentState]()) { agents, workspace in
-            agents[workspace.id] = activity.summary(of: workspace.tree.panes.map(\.id))
+        let agents = store.sidebar.reduce(into: [Workspace.ID: SidebarViewController.AgentMark]()) {
+            agents, workspace in
+            let panes = workspace.tree.panes
+            guard let urgent = activity.mostUrgent(of: panes.map(\.id)), let state = activity[urgent] else { return }
+            let delegate = delegates[urgent] == nil ? nil : workspace.tree.pane(urgent).flatMap(agentLabel)
+            agents[workspace.id] = SidebarViewController.AgentMark(state: state, delegate: delegate)
         }
         sidebar.show(store.sidebar, branches: branches, agents: agents, selection: store.selection)
     }

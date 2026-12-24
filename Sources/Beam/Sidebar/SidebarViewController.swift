@@ -17,19 +17,30 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         case movePane(Pane.ID)
     }
 
+    /// The most urgent agent in a workspace.
+    struct AgentMark: Equatable {
+        let state: AgentState
+        /// "Codex, for Claude", when it works for another agent, which its
+        /// message alone would not say.
+        let delegate: String?
+
+        var detail: String {
+            delegate.map { "\($0): \(state.detail)" } ?? state.detail
+        }
+    }
+
     /// What a row shows, so the table reloads only when that changes.
     struct Row: Equatable {
         let id: Workspace.ID
         let name: String
         let folder: String
         let branch: String?
-        /// The state of its most urgent agent.
-        let agent: AgentState?
+        let agent: AgentMark?
         let color: Workspace.Color?
         let isPinned: Bool
         let isArchived: Bool
 
-        init(_ workspace: Workspace, branch: String?, agent: AgentState?) {
+        init(_ workspace: Workspace, branch: String?, agent: AgentMark?) {
             id = workspace.id
             name = workspace.name
             folder = workspace.folder
@@ -129,7 +140,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func show(
-        _ workspaces: [Workspace], branches: [Workspace.ID: String], agents: [Workspace.ID: AgentState],
+        _ workspaces: [Workspace], branches: [Workspace.ID: String], agents: [Workspace.ID: AgentMark],
         selection: Workspace.ID?
     ) {
         guard renaming == nil else {

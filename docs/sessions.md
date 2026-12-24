@@ -179,6 +179,13 @@ every pane takes this path). Live sessions with no pane in
 a state file that loaded are ended; if the state file failed to load, they are
 left alone.
 
+**Delegates.** A session one agent asked for on another's behalf carries a
+`delegation`. Beam watches beamd for them, and splits each in beside its
+caller's pane, which then attaches like any other. One that started while Beam
+was not running gets its pane at the next launch, before anything is ended.
+beamd alone knows which sessions are delegates, so Beam saves nothing about
+it: after a reboot a delegate's pane resumes its conversation as a plain one.
+
 **Fallback.** If beam-attach cannot reach beamd, it says so in one line and
 execs `$SHELL` as a login shell itself, so the pane still works; that pane
 just does not survive quit. If Beam itself cannot reach or start beamd at
@@ -290,11 +297,11 @@ terminal has the cursor at the prompt.
   make the screen survive later; the processes cannot.
 - One pane's terminal per session: a second for the same pane replaces the
   first. Viewers are not limited.
-- Beam does not yet watch sessions, send its theme, or take the size back for
-  a pane that is held. Nothing sends beamd a view yet either.
+- Beam does not yet send its theme, or take the size back for a pane that is
+  held. Nothing sends beamd a view yet either.
 - Panes are created when their workspace is first shown. A live session that
   ends before then leaves its pane to start a fresh shell, with nothing
-  typed.
+  typed. A delegate's pane closes instead.
 - An `end(pane)` that reaches beamd before that pane's beam-attach has
   attached finds no session, so the session the attach then creates stays
   until the next launch ends it as an orphan.

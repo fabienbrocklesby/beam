@@ -69,7 +69,7 @@ final class WorkspaceCellView: NSTableCellView, NSTextFieldDelegate {
         name.textColor = row.isArchived ? .secondaryLabelColor : .labelColor
         branch.stringValue = row.branch ?? ""
         branch.isHidden = row.branch == nil
-        agent.image = row.agent?.image
+        agent.image = row.agent?.state.image
         agent.toolTip = row.agent?.detail
         agent.isHidden = row.agent == nil
         toolTip = row.folder
