@@ -99,7 +99,7 @@ extension MainWindowController: NSMenuItemValidation {
             }
 
         case .closeWorkspace:
-            closeWorkspace(workspace.id)
+            closeWorkspaces([workspace.id])
 
         case .closeWindow:
             window?.performClose(nil)
@@ -123,9 +123,13 @@ extension MainWindowController: NSMenuItemValidation {
         }
     }
 
-    private func closeWorkspace(_ id: Workspace.ID) {
-        confirmClose("Close this workspace?", needed: needsConfirmClose(id)) { [weak self] in
-            self?.update { $0.close(id) }
+    /// Closes `ids` together, asking once for all of them.
+    func closeWorkspaces(_ ids: [Workspace.ID]) {
+        let message = ids.count == 1 ? "Close this workspace?" : "Close these \(ids.count) workspaces?"
+        confirmClose(message, needed: ids.contains(where: needsConfirmClose)) { [weak self] in
+            self?.update { store in
+                for id in ids { store.close(id) }
+            }
         }
     }
 
@@ -141,10 +145,6 @@ extension MainWindowController: NSMenuItemValidation {
             update { $0.setColor(id, color) }
         case .setArchived(let archived):
             update { $0.setArchived(id, archived) }
-        case .close:
-            closeWorkspace(id)
-        case .move(let pinned, let position):
-            update { $0.moveWorkspace(id, pinned: pinned, to: position) }
         case .rename(let name):
             // The edit ended because the keyboard went somewhere: to the
             // terminal on Return or Escape, else to whatever was clicked.

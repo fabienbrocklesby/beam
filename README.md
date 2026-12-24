@@ -25,7 +25,8 @@ every pane comes back when Beam opens again.
 - **Workspaces and splits.** One workspace per project folder, each with its
   own split layout. The sidebar shows each workspace's git branch and what its
   agents are doing. Cmd+P switches between workspaces and panes, and Cmd+1 to
-  Cmd+9 jump straight to one.
+  Cmd+9 jump straight to one. Shift+click or Cmd+click selects several, to
+  close or move together.
 - **One-click agents.** The title bar has a button for each agent CLI your
   login shell can find, plus a plain shell. In a new workspace the first
   agent takes the place of the shell you have not touched; after that, new

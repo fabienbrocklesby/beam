@@ -100,6 +100,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.setFrameAutosaveName("Main")
 
         sidebar.onCommand = { [weak self] command, id in self?.perform(command, on: id) }
+        sidebar.onClose = { [weak self] ids in self?.closeWorkspaces(ids) }
+        sidebar.onMove = { [weak self] ids, pinned, position in
+            self?.update { $0.moveWorkspaces(ids, pinned: pinned, to: position) }
+        }
         sidebar.canMovePane = { [weak self] pane, id in self?.store.canMovePane(pane, toWorkspace: id) ?? false }
         sidebar.onNewWorkspace = { [weak self] in self?.chooseWorkspaceFolder() }
         sidebar.onFinishRename = { [weak self] in

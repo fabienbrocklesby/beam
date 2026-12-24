@@ -126,11 +126,11 @@ struct WorkspaceStoreTests {
 
     @Test func movingAWorkspaceReordersItsSection() {
         var (store, one, _, three) = makeStore()
-        store.moveWorkspace(one, pinned: false, to: 0)
+        store.moveWorkspaces([one], pinned: false, to: 0)
         #expect(folders(store.sidebar) == ["/one", "/three", "/two"])
-        store.moveWorkspace(one, pinned: false, to: 3)
+        store.moveWorkspaces([one], pinned: false, to: 3)
         #expect(folders(store.sidebar) == ["/three", "/two", "/one"])
-        store.moveWorkspace(three, pinned: false, to: 2)
+        store.moveWorkspaces([three], pinned: false, to: 2)
         #expect(folders(store.sidebar) == ["/two", "/three", "/one"])
     }
 
@@ -138,10 +138,10 @@ struct WorkspaceStoreTests {
         var (store, _, two, three) = makeStore()
         store.setPinned(three, true)
         let before = store
-        store.moveWorkspace(three, pinned: true, to: 0)
-        store.moveWorkspace(three, pinned: true, to: 1)
-        store.moveWorkspace(two, pinned: false, to: 0)
-        store.moveWorkspace(two, pinned: false, to: 1)
+        store.moveWorkspaces([three], pinned: true, to: 0)
+        store.moveWorkspaces([three], pinned: true, to: 1)
+        store.moveWorkspaces([two], pinned: false, to: 0)
+        store.moveWorkspaces([two], pinned: false, to: 1)
         #expect(store == before)
     }
 
@@ -151,15 +151,15 @@ struct WorkspaceStoreTests {
 
         // The end of the pinned section and the start of the rest are the
         // same place in the list; the section says which was meant.
-        store.moveWorkspace(two, pinned: true, to: 1)
+        store.moveWorkspaces([two], pinned: true, to: 1)
         #expect(folders(store.sidebar) == ["/three", "/two", "/one"])
         #expect(store.workspace(two)?.isPinned == true)
 
-        store.moveWorkspace(three, pinned: false, to: 0)
+        store.moveWorkspaces([three], pinned: false, to: 0)
         #expect(folders(store.sidebar) == ["/two", "/three", "/one"])
         #expect(store.workspace(three)?.isPinned == false)
 
-        store.moveWorkspace(one, pinned: true, to: 0)
+        store.moveWorkspaces([one], pinned: true, to: 0)
         #expect(folders(store.sidebar) == ["/one", "/two", "/three"])
         #expect(store.workspace(one)?.isPinned == true)
     }
@@ -168,16 +168,16 @@ struct WorkspaceStoreTests {
         var (store, one, two, _) = makeStore()
         store.setArchived(two, true)
         store.showsArchived = true
-        store.moveWorkspace(two, pinned: false, to: 0)
+        store.moveWorkspaces([two], pinned: false, to: 0)
         #expect(folders(store.sidebar) == ["/three", "/one", "/two"])
-        store.moveWorkspace(one, pinned: false, to: 0)
+        store.moveWorkspaces([one], pinned: false, to: 0)
         #expect(folders(store.sidebar) == ["/one", "/three", "/two"])
     }
 
     @Test func switchingByNumberFollowsTheNewOrder() {
         var (store, one, _, _) = makeStore()
         store.select(at: 0)
-        store.moveWorkspace(one, pinned: false, to: 0)
+        store.moveWorkspaces([one], pinned: false, to: 0)
         store.select(at: 0)
         #expect(store.selection == one)
     }
@@ -291,6 +291,35 @@ struct WorkspaceStoreTests {
         store.close(two)
         #expect(store.workspace(two) == nil)
         #expect(store.selection == three)
+    }
+
+    @Test func movingSeveralWorkspacesKeepsThemTogetherInOrder() {
+        var (store, one, two, three) = makeStore()
+        let four = store.open(folder: "/four")
+        // Rows are three, two, one, four. The gap counts the moving rows too.
+        store.moveWorkspaces([two, three], pinned: false, to: 3)
+        #expect(store.unarchived.map(\.id) == [one, three, two, four])
+        store.moveWorkspaces([two, four], pinned: false, to: 0)
+        #expect(store.unarchived.map(\.id) == [two, four, one, three])
+    }
+
+    @Test func movingWorkspacesFromBothSectionsPutsThemInTheOneDroppedIn() {
+        var (store, one, two, three) = makeStore()
+        store.setPinned(one, true)
+        store.moveWorkspaces([one, two], pinned: true, to: 1)
+        #expect(store.unarchived.map(\.id) == [one, two, three])
+        #expect(store.unarchived.map(\.isPinned) == [true, true, false])
+    }
+
+    /// The sidebar closes several at once. The workspace that opens next is
+    /// the nearest one left, not one that is closing too.
+    @Test func closingSeveralWorkspacesSelectsTheNearestOneLeft() {
+        var (store, one, two, three) = makeStore()
+        let four = store.open(folder: "/four")
+        store.select(two)
+        for id in [two, one] { store.close(id) }
+        #expect(store.workspaces.map(\.id) == [three, four])
+        #expect(store.selection == four)
     }
 
     @Test func closingAnEmptyPinnedWorkspaceRemovesIt() throws {

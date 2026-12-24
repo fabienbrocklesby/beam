@@ -10,10 +10,6 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         case setPinned(Bool)
         case setColor(Workspace.Color?)
         case setArchived(Bool)
-        case close
-        /// Moves the workspace into the pinned or unpinned section, to the gap
-        /// above this row of it, as dropped.
-        case move(pinned: Bool, to: Int)
         /// Renames the workspace to what was typed into its row.
         case rename(String)
         /// Moves this document pane into the workspace, dropped on its row.
@@ -70,6 +66,12 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     var onCommand: ((Command, Workspace.ID) -> Void)?
+    /// Close was picked for these workspaces: the clicked one, or all the
+    /// selected ones when it is among several.
+    var onClose: (([Workspace.ID]) -> Void)?
+    /// These workspaces were dropped into the pinned or unpinned section, in
+    /// the gap above this row of it.
+    var onMove: ((_ workspaces: [Workspace.ID], _ pinned: Bool, _ position: Int) -> Void)?
     /// Whether the pane being dragged can move into the workspace. The
     /// window controller asks the store.
     var canMovePane: ((Pane.ID, Workspace.ID) -> Bool)?
@@ -84,6 +86,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     /// Set while `show` changes the table, whose own selection changes then
     /// are not the user's.
     private var isShowing = false
+    /// The open workspace as last shown. Rows selected along with it stay
+    /// selected until another one opens.
+    private var shownSelection: Workspace.ID?
     /// The workspace whose row is being renamed. Reloading the table would
     /// end the edit, so what `show` is given meanwhile waits in
     /// `shownWhileRenaming` until it ends.
@@ -95,6 +100,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         tableView.headerView = nil
         tableView.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Workspace")))
         tableView.allowsEmptySelection = false
+        // Shift and Command clicks select several rows to close together.
+        tableView.allowsMultipleSelection = true
         tableView.floatsGroupRows = false
         // Rows with a git branch take a second line.
         tableView.usesAutomaticRowHeights = true
@@ -140,11 +147,16 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         var items = pinned.isEmpty ? [] : [.header(.pinned)] + pinned.map(Item.row)
         items += [.header(.workspaces)] + rows.filter { !$0.isPinned && !$0.isArchived }.map(Item.row)
         if !archived.isEmpty { items += [.header(.archived)] + archived.map(Item.row) }
+        let selectedBefore = selectedWorkspaces
         if items != self.items {
             self.items = items
             tableView.reloadData()
         }
-        let selected = items.indices.first { row(at: $0)?.id == selection }.map { IndexSet(integer: $0) } ?? IndexSet()
+        var selected = IndexSet(items.indices.filter { row(at: $0).map { selectedBefore.contains($0.id) } ?? false })
+        if selected.count < 2 || selection != shownSelection {
+            selected = IndexSet(items.indices.filter { row(at: $0).map { $0.id == selection } ?? false })
+        }
+        shownSelection = selection
         if tableView.selectedRowIndexes != selected {
             tableView.selectRowIndexes(selected, byExtendingSelection: false)
         }
@@ -154,6 +166,11 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     private func row(at index: Int) -> Row? {
         guard items.indices.contains(index), case .row(let row) = items[index] else { return nil }
         return row
+    }
+
+    /// The workspaces on the selected rows, top to bottom.
+    private var selectedWorkspaces: [Workspace.ID] {
+        tableView.selectedRowIndexes.compactMap { row(at: $0)?.id }
     }
 
     @objc private func newWorkspace() {
@@ -225,12 +242,12 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             onCommand?(.movePane(pane), workspace.id)
             return true
         }
-        guard
-            let id = info.draggingPasteboard.string(forType: .beamWorkspace)
-                .flatMap(UUID.init(uuidString:)).map({ Workspace.ID(uuid: $0) }),
-            let (pinned, position) = destination(above: row)
-        else { return false }
-        onCommand?(.move(pinned: pinned, to: position), id)
+        // An item for each row dragged: several when the selected ones are.
+        let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap {
+            $0.string(forType: .beamWorkspace).flatMap(UUID.init(uuidString:)).map { Workspace.ID(uuid: $0) }
+        }
+        guard !ids.isEmpty, let (pinned, position) = destination(above: row) else { return false }
+        onMove?(ids, pinned, position)
         return true
     }
 
@@ -257,7 +274,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !isShowing, let workspace = row(at: tableView.selectedRow) else { return }
+        // Several selected rows leave the open workspace as it is.
+        guard !isShowing, tableView.selectedRowIndexes.count == 1, let workspace = row(at: tableView.selectedRow)
+        else { return }
         onCommand?(.select, workspace.id)
     }
 
@@ -266,6 +285,12 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard let row = row(at: tableView.clickedRow) else { return }
+
+        let selected = selectedWorkspaces
+        if selected.count > 1, selected.contains(row.id) {
+            menu.addItem(closeItem("Close \(selected.count) Workspaces", selected))
+            return
+        }
 
         let rename = NSMenuItem(title: "Rename", action: #selector(renameWorkspace(_:)), keyEquivalent: "")
         rename.target = self
@@ -291,7 +316,19 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
         menu.addItem(item(row.isArchived ? "Unarchive" : "Archive", .setArchived(!row.isArchived), row))
         menu.addItem(.separator())
-        menu.addItem(item("Close Workspace", .close, row))
+        menu.addItem(closeItem("Close Workspace", [row.id]))
+    }
+
+    private func closeItem(_ title: String, _ workspaces: [Workspace.ID]) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(closeWorkspaces(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = workspaces
+        return item
+    }
+
+    @objc private func closeWorkspaces(_ sender: NSMenuItem) {
+        guard let workspaces = sender.representedObject as? [Workspace.ID] else { return }
+        onClose?(workspaces)
     }
 
     private func item(_ title: String, _ command: Command, _ row: Row) -> NSMenuItem {

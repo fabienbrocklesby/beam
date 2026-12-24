@@ -129,23 +129,22 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
         select(unarchived[position].id)
     }
 
-    /// Moves `id` into the pinned or the unpinned section, to the gap above
-    /// the row at `position` in that section as the sidebar shows it, as a
-    /// table reports a drop; the section's count is its end. The section
-    /// decides pinning, since the end of one and the start of the other are
-    /// the same place in the list. Archived workspaces do not move.
-    public mutating func moveWorkspace(_ id: Workspace.ID, pinned: Bool, to position: Int) {
+    /// Moves `ids`, together and in the order the sidebar shows them, into
+    /// the pinned or the unpinned section, to the gap above the row at
+    /// `position` in that section as the sidebar shows it, as a table reports
+    /// a drop; the section's count is its end. The section decides pinning,
+    /// since the end of one and the start of the other are the same place in
+    /// the list. Archived workspaces do not move.
+    public mutating func moveWorkspaces(_ ids: [Workspace.ID], pinned: Bool, to position: Int) {
         let rows = unarchived
-        guard var moved = rows.first(where: { $0.id == id }) else { return }
+        var moved = rows.filter { ids.contains($0.id) }
+        for index in moved.indices { moved[index].isPinned = pinned }
         var section = rows.filter { $0.isPinned == pinned }
-        var index = position
-        if let from = section.firstIndex(where: { $0.id == id }) {
-            if index > from { index -= 1 }
-            section.remove(at: from)
-        }
-        moved.isPinned = pinned
-        section.insert(moved, at: min(max(index, 0), section.count))
-        let others = rows.filter { $0.isPinned != pinned && $0.id != id }
+        let position = min(max(position, 0), section.count)
+        let index = section[..<position].count { !ids.contains($0.id) }
+        section.removeAll { ids.contains($0.id) }
+        section.insert(contentsOf: moved, at: index)
+        let others = rows.filter { $0.isPinned != pinned && !ids.contains($0.id) }
         let ordered = pinned ? section + others : others + section
         guard ordered != rows else { return }
         workspaces = ordered + workspaces.filter(\.isArchived)
