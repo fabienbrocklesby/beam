@@ -156,7 +156,8 @@ final class SessionsViewController: UIViewController, UITableViewDataSource, UIT
         let session = sessions[indexPath.row]
         var content = UIListContentConfiguration.subtitleCell()
         content.text = Self.name(of: session)
-        content.secondaryText = [session.agent?.name, session.folder].compactMap { $0 }.joined(separator: ", ")
+        content.secondaryText = [session.agentLabel(among: sessions), session.folder].compactMap { $0 }
+            .joined(separator: " · ")
         content.secondaryTextProperties.color = .secondaryLabel
         cell.contentConfiguration = content
         cell.accessoryType = .disclosureIndicator
