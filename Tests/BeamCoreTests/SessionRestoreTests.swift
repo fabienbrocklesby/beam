@@ -31,6 +31,15 @@ struct SessionRestoreTests {
         #expect(restore.initialCommand(for: shell) == nil)
     }
 
+    /// Its pane may get a view long after it started, and its command is
+    /// already running in the session.
+    @Test func aPaneForASessionThatStartedSinceTypesNothing() {
+        let delegate = Pane(command: "codex")
+        var restore = SessionRestore(live: [])
+        restore.add(delegate.id)
+        #expect(restore.initialCommand(for: delegate) == nil)
+    }
+
     @Test func aNewPaneTypesItsCommand() {
         let restore = SessionRestore(live: [Pane.ID()])
         #expect(restore.initialCommand(for: Pane(command: "codex")) == "codex")

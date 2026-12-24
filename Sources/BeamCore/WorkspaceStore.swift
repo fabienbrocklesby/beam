@@ -316,6 +316,32 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
         return pane.id
     }
 
+    /// Shows the delegate that runs in `session` in a pane beside its
+    /// caller's: on the right, or below one that is narrow. A caller's next
+    /// delegate shares the space of its last one, found among `siblings`,
+    /// so the caller keeps its own. A handoff gets its workspace's focus; an
+    /// ask leaves it, since the user goes on with the caller.
+    ///
+    /// - Returns: Whether it has a pane now. False when its caller has none.
+    @discardableResult
+    public mutating func openDelegate(
+        _ session: ControlEvent.Session, siblings: Set<Pane.ID>, bounds: CGRect
+    ) -> Bool {
+        if workspaceID(containing: session.pane) != nil { return true }
+        guard let delegation = session.delegation,
+            let index = workspaces.firstIndex(where: { $0.tree.contains(delegation.caller) })
+        else { return false }
+        // The agent's command names the pane until its hooks report. It runs
+        // already, so nothing types it.
+        let pane = Pane(
+            id: session.pane, workingDirectory: session.folder ?? workspaces[index].folder,
+            command: session.agent?.command)
+        let last = workspaces[index].tree.panes.last { siblings.contains($0.id) }?.id
+        workspaces[index].tree.split(last ?? delegation.caller, in: bounds, inserting: pane)
+        if delegation.kind == .handoff { workspaces[index].focusedPane = pane.id }
+        return true
+    }
+
     /// Opens `conversation` again in workspace `id`, as the launcher opens
     /// its agent, in the folder it ran in. One a pane is already running is
     /// shown where it is instead: two agents writing one session would

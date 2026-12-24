@@ -3,8 +3,8 @@ import BeamProtocol
 /// How a relaunched Beam meets the sessions beamd kept running while it was
 /// not.
 public struct SessionRestore: Equatable, Sendable {
-    /// Panes whose session beamd still runs.
-    public let live: Set<Pane.ID>
+    /// Panes whose session beamd still runs, or started since without them.
+    public private(set) var live: Set<Pane.ID>
     /// What the agents still running reported while Beam was not, to apply
     /// in order. An agent that has ended left nothing to show, and beamd
     /// keeps its start, which is no longer one to resume.
@@ -18,6 +18,12 @@ public struct SessionRestore: Equatable, Sendable {
     public init(sessions: [ControlEvent.Session]) {
         live = Set(sessions.map(\.pane))
         reports = sessions.filter { $0.reports.last?.event != .ended }.flatMap(\.reports)
+    }
+
+    /// beamd has started a session for `pane` with nobody attached, which
+    /// its terminal will attach to.
+    public mutating func add(_ pane: Pane.ID) {
+        live.insert(pane)
     }
 
     /// What `pane` types into its terminal as it starts. A live session is

@@ -9,8 +9,9 @@ import BeamProtocol
 public struct DelegateQuestions: Equatable, Sendable {
     private struct Entry: Equatable {
         let question: DelegateQuestion
-        /// The caller's. Nil when no pane of Beam's holds the caller, as for
-        /// one that is itself a delegate: always asked about.
+        /// The caller's, which a delegate that asks shares with its own
+        /// caller. Nil when no pane of Beam's holds the caller, as for one
+        /// that has just closed: always asked about.
         let workspace: Workspace.ID?
     }
 

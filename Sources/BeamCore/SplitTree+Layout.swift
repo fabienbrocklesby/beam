@@ -100,7 +100,14 @@ extension SplitTree {
             if isEmpty { self = SplitTree(pane) }
             return
         }
-        split(largest.id, toward: largest.frame.width >= largest.frame.height ? .right : .down, inserting: pane)
+        split(largest.id, in: bounds, inserting: pane)
+    }
+
+    /// Splits `id` in two across its longer side, with `pane` on the right
+    /// or below.
+    public mutating func split(_ id: Pane.ID, in bounds: CGRect, inserting pane: Pane) {
+        guard let frame = arrangement(in: bounds, dividerThickness: 0).frames[id] else { return }
+        split(id, toward: frame.width >= frame.height ? .right : .down, inserting: pane)
     }
 
     /// The pane next to `id` on screen in `direction`, ignoring zoom. Of the
