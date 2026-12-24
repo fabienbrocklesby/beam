@@ -70,7 +70,7 @@ its Retina display.
 
 | | Measured | Budget |
 |---|---|---|
-| App bundle | 29MB | 32MB |
+| App bundle | 32MB | 34MB |
 | Memory, one window with an idle shell | 73MB | 80MB |
 | Memory, a shell and four Claude Code panes | 113MB | 200MB |
 | Memory, `beam-serve` while Remote Access is on | 5MB | 10MB |
