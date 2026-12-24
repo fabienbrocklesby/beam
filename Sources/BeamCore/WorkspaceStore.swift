@@ -20,16 +20,20 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
     /// The launchers the title bar leaves out. The Shell menu and the
     /// switcher still offer them.
     public var hiddenLaunchers: Set<LauncherEntry> = []
+    /// Whether the agents Beam starts from now on may ask each other for
+    /// help, through Beam's MCP server. Off until the user turns it on.
+    public var agentsAskEachOther = false
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case workspaces, selection, showsArchived, showsPreviews, hiddenLaunchers
+        case workspaces, selection, showsArchived, showsPreviews, hiddenLaunchers, agentsAskEachOther
     }
 
     /// Files from Beam 0.1 have no `showsPreviews`, and older ones no
-    /// `hiddenLaunchers`. A launcher this Beam does not know, which a newer
-    /// one may have saved, is dropped rather than failing the whole file.
+    /// `hiddenLaunchers` or `agentsAskEachOther`. A launcher this Beam does
+    /// not know, which a newer one may have saved, is dropped rather than
+    /// failing the whole file.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         workspaces = try container.decode([Workspace].self, forKey: .workspaces)
@@ -38,6 +42,7 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
         showsPreviews = try container.decodeIfPresent(Bool.self, forKey: .showsPreviews) ?? false
         let hidden = try container.decodeIfPresent([String].self, forKey: .hiddenLaunchers) ?? []
         hiddenLaunchers = Set(hidden.compactMap(LauncherEntry.init(rawValue:)))
+        agentsAskEachOther = try container.decodeIfPresent(Bool.self, forKey: .agentsAskEachOther) ?? false
     }
 
     /// Hidden launchers by name, sorted so saving the same store writes the
@@ -49,6 +54,7 @@ public struct WorkspaceStore: Codable, Equatable, Sendable {
         try container.encode(showsArchived, forKey: .showsArchived)
         try container.encode(showsPreviews, forKey: .showsPreviews)
         try container.encode(hiddenLaunchers.map(\.rawValue).sorted(), forKey: .hiddenLaunchers)
+        try container.encode(agentsAskEachOther, forKey: .agentsAskEachOther)
     }
 
     public func workspace(_ id: Workspace.ID) -> Workspace? {

@@ -87,6 +87,25 @@ struct StateFileTests {
         #expect(try file.load()?.hiddenLaunchers == [.agent(.gemini), .shell])
     }
 
+    /// A file from before agents could ask each other leaves it off.
+    @Test func aFileThatDoesNotSayWhetherAgentsAskEachOtherLeavesItOff() throws {
+        let store = makeStore()
+        try file.save(store)
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? [String: Any])
+        var saved = try #require(json["store"] as? [String: Any])
+        #expect(saved.removeValue(forKey: "agentsAskEachOther") as? Bool == false)
+        json["store"] = saved
+        try JSONSerialization.data(withJSONObject: json).write(to: file.url)
+        #expect(try file.load() == store)
+    }
+
+    @Test func agentsAskingEachOtherLoadsBack() throws {
+        var store = makeStore()
+        store.agentsAskEachOther = true
+        try file.save(store)
+        #expect(try file.load()?.agentsAskEachOther == true)
+    }
+
     /// One a newer Beam knew, or one since taken out, is no reason to lose
     /// the workspaces.
     @Test func aHiddenLauncherThisBeamDoesNotKnowIsDropped() throws {
