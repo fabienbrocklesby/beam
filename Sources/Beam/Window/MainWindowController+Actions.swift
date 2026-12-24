@@ -339,6 +339,9 @@ extension MainWindowController: NSMenuItemValidation {
             guard let entry = menuItem.representedObject as? LauncherEntry else { return false }
             menuItem.state = store.hiddenLaunchers.contains(entry) ? .off : .on
             return true
+        case #selector(toggleAgentsAskEachOther(_:)):
+            menuItem.state = store.agentsAskEachOther ? .on : .off
+            return true
         case #selector(goToNextAgentNeedingUser(_:)):
             return nextAgentNeedingUser != nil
         case #selector(updateAgent(_:)), #selector(updateAllAgents(_:)):

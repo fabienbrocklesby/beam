@@ -8,7 +8,7 @@ import os
 extension MainWindowController {
     /// Where files are looked for on disk, in the order asked, so a turn's
     /// previews never land after the next turn's.
-    private static let fileQueue = DispatchQueue(label: "dev.beam.terminal.files", qos: .userInitiated)
+    static let fileQueue = DispatchQueue(label: "dev.beam.terminal.files", qos: .userInitiated)
 
     /// Opens what a Cmd+clicked link in `pane` names: a web address in the
     /// user's browser, a file once `FileResolver` finds it from the pane's

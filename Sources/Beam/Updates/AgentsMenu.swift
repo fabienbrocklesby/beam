@@ -3,7 +3,8 @@ import BeamCore
 import BeamProtocol
 
 /// The Agents menu: each installed agent's version, how it was installed and
-/// its update, then Update All and Check for Updates.
+/// its update, then Update All and Check for Updates, and whether agents may
+/// ask each other for help.
 ///
 /// The menu bar and the title bar's update button each show one. They are
 /// filled as they open and again while open, as versions come in, so opening
@@ -84,6 +85,14 @@ final class AgentsMenu: NSObject, NSMenuDelegate, NSMenuItemValidation {
             withTitle: updates.isChecking ? "Checking for Updates…" : "Check for Updates",
             action: updates.isChecking ? #selector(inform(_:)) : #selector(checkForUpdates(_:)), keyEquivalent: "")
         check.target = self
+        menu.addItem(.separator())
+        menu.addItem(
+            withTitle: "Let Agents Ask Each Other",
+            action: #selector(MainWindowController.toggleAgentsAskEachOther(_:)), keyEquivalent: ""
+        ).toolTip = "Agents in panes you open from now on can ask another agent for help, or hand it the work."
+        menu.addItem(
+            withTitle: "Edit Agent Rules…", action: #selector(MainWindowController.editAgentRules(_:)),
+            keyEquivalent: "")
     }
 
     /// "Update Claude to 2.1.319" when an update waits, which runs it, or

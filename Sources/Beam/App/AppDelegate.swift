@@ -59,12 +59,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handle(_ event: ControlEvent) {
         switch event {
-        case .sessions(let sessions, _):
+        case .sessions(let sessions, let supports):
             guard let restoring else { return }
             self.restoring = nil
             openWindow(restoring.store, sessions: sessions, stateLoaded: restoring.loaded)
+            // With a window to ask in. An older beamd hangs up on a request
+            // it does not know.
+            if supports?.contains(.confirm) == true { daemon?.send(.confirms) }
         case .report(let report):
             windowController?.handle(report)
+        case .confirm(let question):
+            windowController?.ask(question)
+        case .confirmed(let pane, _):
+            // Only ever withdrawn: the other answers go to the agent.
+            windowController?.withdrawQuestion(about: pane)
         case .started, .changed, .ended:
             // Sent only to a connection that asked to watch, and this one
             // has not.
@@ -72,15 +80,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .host, .agents, .folders, .listing:
             // beam-serve's answers to a device, which beamd never sends.
             break
-        case .screen, .confirm, .confirmed:
-            // Sent only for requests Beam does not make yet.
+        case .screen:
+            // Sent only for a request Beam does not make.
             break
         }
     }
 
     /// beamd went away. Before it answered, the panes start without it.
     private func daemonClosed() {
-        guard let restoring else { return }
+        guard let restoring else {
+            windowController?.withdrawQuestions()
+            return
+        }
         self.restoring = nil
         daemon = nil
         openWindow(restoring.store, sessions: [], stateLoaded: restoring.loaded)
@@ -186,7 +197,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         saver.flush()
     }
 
-    /// Hooks for the agents Beam starts, which report through beamd.
+    /// Hooks for the agents Beam starts, which report through beamd. The
+    /// window says, for each pane, whether its agents may ask each other.
     private func agentHooks() -> AgentHooks? {
         let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/beam").path
         guard FileManager.default.isExecutableFile(atPath: helper) else {

@@ -20,9 +20,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// Panes Beam typed an update into, until it finishes.
     var updatePanes: Set<Pane.ID> = []
     /// How agents started here report their state; nil when they cannot.
-    private let hooks: AgentHooks?
+    /// Whether they may ask each other is the store's to say, pane by pane.
+    private let agentHooks: AgentHooks?
     /// Runs every pane's session; nil when panes run their shell themselves.
-    private let daemon: DaemonClient?
+    let daemon: DaemonClient?
     /// Which restored panes attach to a session that outlived the last Beam.
     private let restore: SessionRestore
     /// What each pane's agent last reported.
@@ -37,6 +38,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var turnFiles = TurnFiles(home: NSHomeDirectory())
     /// The files each pane's tray shows, from its agent's last reply.
     var previews: [Pane.ID: [URL]] = [:]
+    /// What agents ask the user before one starts another.
+    var questions = DelegateQuestions()
+    /// The sheet asking the first of them, by the pane it is about.
+    var questionSheet: (pane: Pane.ID, alert: NSAlert)?
 
     private let sidebar = SidebarViewController()
     private let launcher = LauncherToolbar()
@@ -61,7 +66,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         self.saver = saver
         self.installedAgents = installedAgents
         self.updates = updates
-        self.hooks = hooks
+        agentHooks = hooks
         self.daemon = daemon
         self.restore = restore
         self.notifier = notifier
@@ -309,6 +314,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }
             return PaneView(id: id, document: document, style: style)
         }
+        // One value for the command and the environment: the command names
+        // variables that must be set in the shell it is typed into.
+        var hooks = agentHooks
+        hooks?.delegates = store.agentsAskEachOther
         // Typed into the user's own shell rather than run in its place, so the
         // command sees the PATH and variables their rc files set up, which
         // Beam's own environment lacks when it starts from Finder, and the

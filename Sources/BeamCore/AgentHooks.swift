@@ -23,7 +23,7 @@ public struct AgentHooks: Equatable, Sendable {
     /// `hooks`, and `mcp`, which adds Beam's server.
     public let antigravity: String
     /// Whether agents may ask each other, through Beam's MCP server.
-    public let delegates: Bool
+    public var delegates: Bool
 
     public init(helper: String, antigravity: String, delegates: Bool) {
         self.helper = helper

@@ -1,0 +1,107 @@
+import AppKit
+import BeamCore
+import BeamProtocol
+
+// Agents asking each other for help: the switch, the rules, and the question
+// to the user before one starts another.
+extension MainWindowController {
+    /// Agents > Let Agents Ask Each Other. A pane keeps what it started
+    /// with, so this reaches the panes opened from now on.
+    @objc func toggleAgentsAskEachOther(_ sender: Any?) {
+        update { $0.agentsAskEachOther.toggle() }
+    }
+
+    /// Agents > Edit Agent Rules…: opens the rules in the user's editor,
+    /// written with Beam's defaults first when there are none.
+    @objc func editAgentRules(_ sender: Any?) {
+        let file = AgentRulesFile.standard
+        Self.fileQueue.async { [weak self] in
+            let created = Result { try file.createIfMissing() }
+            DispatchQueue.main.async {
+                switch created {
+                case .success:
+                    self?.openOutsideBeam(file.url)
+                case .failure(let error):
+                    let alert = NSAlert(error: error)
+                    alert.messageText = "Beam could not create its agent rules file."
+                    alert.runModal()
+                }
+            }
+        }
+    }
+
+    // MARK: Asking the user
+
+    /// Asks the user `question`, after any already waiting, or answers it at
+    /// once when they have allowed its workspace.
+    func ask(_ question: DelegateQuestion) {
+        if questions.add(question, from: store.workspaceID(containing: question.delegation.caller)) {
+            daemon?.send(.decide(pane: question.pane, allowed: true))
+        }
+        showQuestion()
+    }
+
+    /// The agent that asked about the delegate for `pane` stopped waiting.
+    func withdrawQuestion(about pane: Pane.ID) {
+        questions.withdraw(pane)
+        showQuestion()
+    }
+
+    /// beamd has gone, and with it every agent that was waiting.
+    func withdrawQuestions() {
+        questions.withdrawAll()
+        showQuestion()
+    }
+
+    /// Brings the sheet in line with `questions`.
+    private func showQuestion() {
+        let question = questions.shown
+        guard question?.pane != questionSheet?.pane else { return }
+        if let sheet = questionSheet {
+            questionSheet = nil
+            window?.endSheet(sheet.alert.window)
+        }
+        guard let question, let window else { return }
+        let alert = makeAlert(for: question)
+        questionSheet = (question.pane, alert)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            // Any other response is Beam's own, ending a withdrawn
+            // question's sheet.
+            guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
+            self?.answer(question.pane, allowed: response == .alertFirstButtonReturn)
+        }
+    }
+
+    private func answer(_ pane: Pane.ID, allowed: Bool) {
+        questionSheet = nil
+        for pane in questions.answer(pane, allowed: allowed) {
+            daemon?.send(.decide(pane: pane, allowed: allowed))
+        }
+        showQuestion()
+    }
+
+    private func makeAlert(for question: DelegateQuestion) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = question.title
+        let folder = (question.folder as NSString).abbreviatingWithTildeInPath
+        var details = "\(question.agent.name) will run in \(folder) with this prompt."
+        if question.firstInWorkspace, store.workspaceID(containing: question.delegation.caller) != nil {
+            details += " Allowing it allows the ones after it in this workspace, until Beam quits."
+        }
+        alert.informativeText = details
+        let prompt = NSTextField(wrappingLabelWithString: question.excerpt)
+        prompt.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        prompt.maximumNumberOfLines = 14
+        prompt.cell?.truncatesLastVisibleLine = true
+        prompt.preferredMaxLayoutWidth = 340
+        prompt.setFrameSize(NSSize(width: 340, height: prompt.fittingSize.height))
+        alert.accessoryView = prompt
+        // It comes up unasked, perhaps mid word: Return, on its way to a
+        // terminal, must not allow it. Escape says no.
+        alert.addButton(withTitle: "Allow").keyEquivalent = ""
+        alert.addButton(withTitle: "Don't Allow").keyEquivalent = "\u{1B}"
+        // Quitting leaves the agent without an answer, and beamd tells it so.
+        alert.window.preventsApplicationTerminationWhenModal = false
+        return alert
+    }
+}
