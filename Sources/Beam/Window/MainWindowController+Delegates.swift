@@ -93,9 +93,13 @@ extension MainWindowController {
         prompt.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         prompt.maximumNumberOfLines = 14
         prompt.cell?.truncatesLastVisibleLine = true
-        prompt.preferredMaxLayoutWidth = 340
-        prompt.setFrameSize(NSSize(width: 340, height: prompt.fittingSize.height))
-        alert.accessoryView = prompt
+        prompt.preferredMaxLayoutWidth = 332
+        let size = NSSize(width: 332, height: prompt.fittingSize.height)
+        // An alert sets its accessory 4 points left of its own text.
+        prompt.frame = NSRect(origin: NSPoint(x: 4, y: 0), size: size)
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: size.height))
+        accessory.addSubview(prompt)
+        alert.accessoryView = accessory
         // It comes up unasked, perhaps mid word: Return, on its way to a
         // terminal, must not allow it. Escape says no.
         alert.addButton(withTitle: "Allow").keyEquivalent = ""
