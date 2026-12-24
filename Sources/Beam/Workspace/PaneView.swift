@@ -31,6 +31,10 @@ final class PaneView: NSView {
         didSet { updateHeaderTitle() }
     }
 
+    /// Whether the terminal's shell has got as far as a prompt or been typed
+    /// into, or was running before the terminal was made.
+    var hasWorkingShell = false
+
     var emphasis = Emphasis.none {
         didSet {
             guard emphasis != oldValue else { return }

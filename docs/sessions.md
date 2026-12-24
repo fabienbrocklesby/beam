@@ -164,11 +164,15 @@ running. Nothing else detaches a session.
 (closing a pane or a workspace), never when a surface is merely freed.
 Beam > Quit and End Sessions ends all of them, then quits. When a session's
 shell exits on its own, beamd reaps it and closes the attach connection,
-beam-attach exits, and the pane says so and closes on the next key. A
-delegate's pane closes at once, since its caller may be what ended it. A
-viewer is sent `ended` first, so it can tell the end from a connection that
-dropped. A client that was being sent output is sent the last of it before
-its connection closes.
+beam-attach exits, and beamd sends Beam `ended`, on which the pane closes,
+shown or not. Only `ended` closes it, never its terminal's own exit: when
+beamd itself dies every terminal exits, and the panes must stay. They then
+say the process exited and close on a key, as every pane does under a beamd
+too old to be watched. A pane whose shell ended before it reached a prompt or
+was typed into stays the same way, or a mistake in a shell's startup files
+would close every saved workspace at launch. A viewer is sent `ended` too, so it can tell the end
+from a connection that dropped. A client that was being sent output is sent
+the last of it before its connection closes.
 The end waits for the pane's terminal alone. A viewer that has not taken the
 last of the output is kept until it has, or hangs up, and the session is over
 and no longer listed meanwhile: one that has stopped reading holds nothing but
@@ -301,9 +305,6 @@ terminal has the cursor at the prompt.
   first. Viewers are not limited.
 - Beam does not yet send its theme, or take the size back for a pane that is
   held. Nothing sends beamd a view yet either.
-- Panes are created when their workspace is first shown. A live session that
-  ends before then leaves its pane to start a fresh shell, with nothing
-  typed. A delegate's pane closes instead.
 - An `end(pane)` that reaches beamd before that pane's beam-attach has
   attached finds no session, so the session the attach then creates stays
   until the next launch ends it as an orphan.

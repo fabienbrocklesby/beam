@@ -347,6 +347,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         let view = PaneView(id: id, terminal: terminal, style: style)
         view.directory = pane.workingDirectory
         view.agent = activity[id]
+        view.hasWorkingShell = restore.live.contains(id)
         view.previews = previews[id] ?? []
         view.onClosePreviews = { [weak self] in self?.previews[id] = nil }
         view.onShowFile = { [weak self] url in self?.showFile(url, from: id) }

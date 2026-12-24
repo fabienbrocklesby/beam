@@ -22,6 +22,7 @@ extension MainWindowController: NSMenuItemValidation {
         case .workingDirectoryChanged(let directory):
             LaunchTime.promptReached()
             paneViews[pane]?.directory = directory
+            paneViews[pane]?.hasWorkingShell = true
             update { $0.updatePane(pane) { $0.workingDirectory = directory } }
 
         case .commandFinished:
@@ -41,6 +42,7 @@ extension MainWindowController: NSMenuItemValidation {
             if updatePanes.remove(pane) != nil { updates.updateFinished() }
 
         case .input:
+            paneViews[pane]?.hasWorkingShell = true
             update(movesKeyboardFocus: false) { $0.markUsed(pane) }
 
         case .openLink(let text):
@@ -106,6 +108,21 @@ extension MainWindowController: NSMenuItemValidation {
             window?.performClose(nil)
         }
         return true
+    }
+
+    /// The session in `pane` has ended, and its pane goes with it, shown or
+    /// not: its terminal would hold the last screen until a key is pressed.
+    /// Only beamd's word closes one. A terminal's own word would not do: with
+    /// beamd gone every terminal exits at once, and every pane would close.
+    /// Nor does a shell that never got going close its pane: one whose
+    /// startup files exit would close every saved workspace at launch, each
+    /// opening the next. That pane says the process exited, and waits.
+    func sessionEnded(in pane: Pane.ID) {
+        delegates.forget(pane)
+        if let view = paneViews[pane], !view.hasWorkingShell { return }
+        let keyboard = window?.firstResponder as? NSView
+        let hadKeyboard = paneViews[pane].map { keyboard?.isDescendant(of: $0) == true } ?? false
+        update(movesKeyboardFocus: hadKeyboard) { $0.closePane(pane) }
     }
 
     /// Asks for a project folder and opens a new workspace for it, beside
