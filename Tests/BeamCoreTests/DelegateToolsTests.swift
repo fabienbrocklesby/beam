@@ -234,7 +234,7 @@ struct DelegateToolsTests {
     // so Beam puts its sheet away.
     @Test func aQuestionTheUserLeavesIsWithdrawn() async throws {
         let beamd = try beamd(rules: "---\nconfirm: first\n---\n")
-        let reply = await tools(beamd, limits: DelegateTools.Limits(call: .milliseconds(300))).call(
+        let reply = await tools(beamd, limits: DelegateTools.Limits(call: .seconds(2))).call(
             "ask", ["agent": "codex", "prompt": "Review the diff."])
         #expect(reply.isError)
         #expect(creates(beamd).isEmpty)
