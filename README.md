@@ -31,16 +31,21 @@ every pane comes back when Beam opens again.
   login shell can find, plus a plain shell. In a new workspace the first
   agent takes the place of the shell you have not touched; after that, new
   agent panes tile themselves.
-- **Agent state.** Claude Code and Codex report working, waiting and done
-  through their own hooks, keyed by pane rather than guessed from the screen.
+- **Agents that ask each other.** Let Claude Code, Codex or Antigravity ask
+  one of the others for help, or hand it the work. The second agent runs live
+  in a pane beside the first, where you can watch it, answer it or take it
+  over. Off until you turn it on in the Agents menu, and Beam asks you before
+  each one starts. [docs/agents.md](docs/agents.md) has the details.
+- **Agent state.** Claude Code, Codex and Antigravity report working, waiting
+  and done from inside, keyed by pane rather than guessed from the screen.
   The sidebar marks the panes that need you, Cmd+Shift+U jumps to the next
   one, and a notification arrives while Beam is in the background.
 - **Files agents mention.** Cmd+click a path in any pane: a PDF, Markdown,
   text file or image shows beside it, and code opens in your editor. Relative
   paths resolve from the pane's folder. Turn on View > Show File Previews and
-  the images, PDFs and documents Claude Code or Codex names in a reply show as
-  thumbnails under its pane, even when it gives only the file name. Click one
-  to show it, double-click to open it in its app, or drag it out.
+  the images, PDFs and documents an agent names in a reply show as thumbnails
+  under its pane, even when it gives only the file name. Click one to show it,
+  double-click to open it in its app, or drag it out.
 - **A document viewer.** Files show in a pane of their own and reload as
   agents write them, keeping your place, with Cmd+F to find in PDFs, Markdown
   and text. Open them from Finder or Shell > Open… too, or make Beam their
@@ -71,16 +76,14 @@ its Retina display.
 | | Measured | Budget |
 |---|---|---|
 | App bundle | 32MB | 34MB |
-| Memory, one window with an idle shell | 73MB | 80MB |
+| Memory, one window with an idle shell | 77MB | 80MB |
 | Memory, a shell and four Claude Code panes | 113MB | 200MB |
-| Memory, `beam-serve` while Remote Access is on | 5MB | 10MB |
 | Cold launch to first prompt | 268ms median | 400ms |
 
 Memory is the physical footprint, the figure Activity Monitor shows, of the app
 and `beamd`, plus one `beam-attach` per pane in the four-pane reading. The
 agents' own processes are not counted, since they cost the same in any
-terminal. `beam-serve` runs only while Remote Access is on, and is measured
-idle with no device connected.
+terminal.
 
 - `make check` fails over the bundle budget.
 - `make bench` runs Beam in an empty home and fails over the idle memory budget.
@@ -90,7 +93,7 @@ idle with no device connected.
   a zsh that reads no dotfiles. Your own shell config adds its startup time on
   top, in any terminal (`time zsh -lic exit` shows how much). The first launch
   after installing takes longer while macOS checks the new app.
-- The four-pane and `beam-serve` readings are taken by hand.
+- The four-pane reading is taken by hand.
 
 ## Install
 
@@ -138,21 +141,22 @@ program that pumps bytes to `beamd`, which owns the pane's real pty and keeps a
 copy of its screen in a headless libghostty-vt terminal. When Beam opens again,
 beamd replays that screen, so the pane looks exactly as it did.
 
-Agents get hooks on their command line, so Beam never edits `~/.claude` or
-`~/.codex`: Beam adds them to the commands it types, and in zsh a `claude` or
-`codex` you type yourself gets the same ones. The hooks report state through
-the bundled `beam` helper to beamd, which keeps the latest state of every pane
-while Beam is not running. [docs/sessions.md](docs/sessions.md) has the
-details.
+Agents get hooks on their command line, so Beam never edits `~/.claude`,
+`~/.codex` or `~/.gemini`: Beam adds them to the commands it types, and in zsh a
+`claude`, `codex` or `agy` you type yourself gets the same ones. The hooks
+report state through the bundled `beam` helper to beamd, which keeps the latest
+state of every pane while Beam is not running.
+[docs/sessions.md](docs/sessions.md) has the details.
 
 ## Known limits
 
-- Agent state covers Claude Code and Codex. Gemini, Antigravity and Kimi
+- Agent state covers Claude Code, Codex and Antigravity. Gemini and Kimi
   launch and update but report no state yet.
 - An agent you type yourself reports its state in zsh. In bash or fish, in a
-  second shell started inside the pane, or behind your own `claude` or `codex`
-  function, it reports nothing unless you pass it the hooks:
-  `claude --settings "$BEAM_CLAUDE_SETTINGS"` or `codex -c "$BEAM_CODEX_HOOKS"`.
+  second shell started inside the pane, or behind your own function of the same
+  name, it reports nothing unless you pass it the hooks:
+  `claude --settings "$BEAM_CLAUDE_SETTINGS"`, `codex -c "$BEAM_CODEX_HOOKS"` or
+  `agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS"`.
 - Codex asks once to trust Beam's hooks (press `t` in `/hooks`).
 - Sessions survive quitting Beam, not logging out or restarting. After a
   restart, panes reopen in their folders and agents resume their conversations.
