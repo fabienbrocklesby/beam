@@ -5,12 +5,12 @@ import Foundation
 /// another agent for help in a pane beside its own, wait for the answer,
 /// send follow ups, read its screen, close it, or hand the work over.
 ///
-/// Each call opens a control connection of its own and keeps nothing after
-/// it: beamd knows every session, who asked for it and how it stands, so an
-/// agent that restarts orphans nothing. Every tool acts only on delegates the
+/// Each call opens a control connection of its own, and all that outlasts it
+/// is what the caller has been told: beamd knows every session, who asked for
+/// it and how it stands, so an agent that restarts orphans nothing. Every tool acts only on delegates the
 /// calling pane asked for, never on the user's other panes.
 @MainActor
-public struct DelegateTools {
+public final class DelegateTools {
     public struct Limits: Sendable {
         /// The longest a call waits: under the 180 seconds Antigravity gives
         /// one, the least of the three agents.
@@ -64,6 +64,8 @@ public struct DelegateTools {
     private let rulesFile: AgentRulesFile
     private let limits: Limits
     private let isInstalled: (Agent) -> Bool
+    /// The delegates the caller was last told wait on the user.
+    private var knownWaiting: Set<Pane.ID> = []
 
     /// Tools for the agent in `pane`, whose beamd listens at `socket`.
     public init(
@@ -79,7 +81,7 @@ public struct DelegateTools {
     }
 
     /// Tools for the agent whose environment `beam mcp` was started with.
-    public init(environment: [String: String]) {
+    public convenience init(environment: [String: String]) {
         let path = environment["PATH"] ?? ""
         self.init(
             pane: environment["BEAM_PANE_ID"].flatMap(UUID.init(uuidString:)).map { Pane.ID(uuid: $0) },
@@ -178,12 +180,13 @@ public struct DelegateTools {
         defer { link.control.close() }
         let session = try link.delegate(pane)
         let outcome: Outcome
-        if let now = Self.outcome(of: session) {
-            outcome = now
-        } else {
+        switch Self.outcome(of: session) {
+        case .waiting where knownWaiting.contains(pane), nil:
             outcome = try await follow(pane, from: Self.lastState(of: session), on: link.control, before: deadline)
+        case .some(let now):
+            outcome = now
         }
-        return Self.reply(outcome, from: session)
+        return reply(outcome, from: session)
     }
 
     private func read(_ arguments: [String: JSONValue]) async throws -> MCPServer.Reply {
@@ -280,7 +283,7 @@ public struct DelegateTools {
         case .ask where !wait:
             return MCPServer.Reply("Asked \(name), in a pane beside yours. Call wait with its session for the answer.")
         case .ask:
-            return Self.reply(
+            return reply(
                 try await follow(pane, from: Self.lastState(of: started), on: link.control, before: deadline),
                 from: started)
         }
@@ -372,13 +375,14 @@ public struct DelegateTools {
         guard taken else { throw Refusal("\(name) has ended.") }
         guard wait else { return MCPServer.Reply("Sent to \(name). Call wait with its session for the answer.") }
         // Its hook said working, which `next` took above.
-        return Self.reply(try await follow(pane, from: .working, on: link.control, before: deadline), from: session)
+        return reply(try await follow(pane, from: .working, on: link.control, before: deadline), from: session)
     }
 
     // MARK: Waiting
 
     /// Where the delegate in `pane`, last at `state`, gets to next, from what
-    /// beamd passes on; `working` once `deadline` passes.
+    /// beamd passes on; where it stands once `deadline` passes. A prompt it
+    /// waits on already is one the caller knows of.
     private func follow(
         _ pane: Pane.ID, from state: AgentReport.Event?, on control: DaemonControl,
         before deadline: ContinuousClock.Instant
@@ -391,6 +395,8 @@ public struct DelegateTools {
                 // Antigravity's title command says idle as it starts, and
                 // again after each answer.
                 guard report.event != .idle || state == .working else { return nil }
+                // Claude Code tells of one prompt twice, through two hooks.
+                if case .waiting = report.event, case .waiting = state { return nil }
                 state = report.event
                 return Self.outcome(of: report)
             case .changed(let session) where session.pane == pane && session.takenOver == true:
@@ -401,6 +407,7 @@ public struct DelegateTools {
                 return nil
             }
         }
+        if outcome == nil, case .waiting(let message) = state { return .waiting(message) }
         return outcome ?? .working
     }
 
@@ -429,8 +436,9 @@ public struct DelegateTools {
         session.reports.last?.event
     }
 
-    private static func reply(_ outcome: Outcome, from session: ControlEvent.Session) -> MCPServer.Reply {
+    private func reply(_ outcome: Outcome, from session: ControlEvent.Session) -> MCPServer.Reply {
         let name = Self.name(of: session)
+        if case .waiting = outcome { knownWaiting.insert(session.pane) } else { knownWaiting.remove(session.pane) }
         return switch outcome {
         case .done(let reply):
             MCPServer.Reply("\(name) answered:\n\n\(reply ?? "(nothing)")")

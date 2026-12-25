@@ -327,6 +327,36 @@ struct DelegateToolsTests {
         #expect(reply.text.contains("Needs your permission to use Bash"))
     }
 
+    /// Told to have the user answer it and call wait again, a caller does
+    /// so at once: the same words back would have it give up on the user.
+    @Test func waitingAgainOnAPromptTheCallerKnowsOfLastsUntilItIsAnswered() async throws {
+        let beamd = try beamd()
+        let pane = Pane.ID()
+        let session: [String: JSONValue] = ["session": .string(pane.description)]
+        beamd.sessions.append(delegate(pane))
+        beamd.report(.waiting(message: "Needs your permission to use Bash"), from: pane)
+        let tools = tools(beamd)
+        #expect(await tools.call("wait", session).text.contains("use Bash"))
+        beamd.onRequest = { [unowned beamd] request, _ in
+            guard request == .list, beamd.count(.list) == 4 else { return }
+            // Claude Code tells of one prompt twice, through two hooks.
+            beamd.report(.waiting(message: "Claude needs your permission"), from: pane)
+            beamd.report(.working, from: pane)
+            beamd.report(.done(message: "Done."), from: pane, reply: "All green.")
+        }
+        #expect(await tools.call("wait", session).text.contains("All green."))
+    }
+
+    @Test func aPromptLeftUnansweredIsToldAgainWhenTheCallRunsOut() async throws {
+        let beamd = try beamd()
+        let pane = Pane.ID()
+        let session: [String: JSONValue] = ["session": .string(pane.description)]
+        beamd.sessions.append(delegate(pane))
+        beamd.report(.waiting(message: "Needs your permission to use Bash"), from: pane)
+        let tools = tools(beamd, limits: DelegateTools.Limits(call: .seconds(2)))
+        for _ in 1...2 { #expect(await tools.call("wait", session).text.contains("use Bash")) }
+    }
+
     @Test func aDelegateThatEndsWhileWaitedOnSaysSo() async throws {
         let beamd = try beamd()
         let pane = Pane.ID()
