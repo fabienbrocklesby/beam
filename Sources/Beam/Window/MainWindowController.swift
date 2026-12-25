@@ -30,7 +30,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// What each pane's agent last reported.
     var activity = AgentActivity() {
         didSet {
-            notifier.withdraw { activity[$0]?.needsAttention == true }
+            withdrawNotifications()
             for (id, view) in paneViews { view.agent = activity[id] }
         }
     }

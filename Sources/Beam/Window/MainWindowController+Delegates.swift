@@ -88,6 +88,7 @@ extension MainWindowController {
 
     /// Brings the sheet in line with `questions`.
     private func showQuestion() {
+        withdrawNotifications()
         let question = questions.shown
         guard question?.pane != questionSheet?.pane else { return }
         if let sheet = questionSheet {
@@ -102,6 +103,11 @@ extension MainWindowController {
             // question's sheet.
             guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
             self?.answer(question.pane, allowed: response == .alertFirstButtonReturn)
+        }
+        if !NSApp.isActive,
+            let workspace = store.workspaceID(containing: question.delegation.caller).flatMap(store.workspace)
+        {
+            notifier.post(question, of: workspace)
         }
     }
 

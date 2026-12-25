@@ -4,9 +4,9 @@ import BeamProtocol
 import UserNotifications
 import os
 
-/// Tells the user an agent needs them while Beam is in the background. Each
-/// pane has at most one notification: a newer one replaces the older, and it
-/// goes once the pane no longer needs the user.
+/// Tells the user an agent needs them, or has a question for them, while
+/// Beam is in the background. Each pane has at most one notification: a newer
+/// one replaces the older, and it goes once the pane no longer needs the user.
 final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// Called with the pane whose notification the user clicked. A click that
     /// launched Beam waits until this is set, when the window is ready for it.
@@ -52,6 +52,17 @@ final class AgentNotifier: NSObject, UNUserNotificationCenterDelegate {
             title = "\(agent.name) is done"
             body = message ?? ""
         }
+        post(title: title, body: body, for: pane, of: workspace)
+    }
+
+    /// Tells the user that Beam is asking them `question`, for an agent in
+    /// `workspace`. It goes by the pane the answer would open, which no
+    /// other notification can be about yet.
+    func post(_ question: DelegateQuestion, of workspace: Workspace) {
+        post(title: question.title, body: question.excerpt, for: question.pane, of: workspace)
+    }
+
+    private func post(title: String, body: String, for pane: Pane.ID, of workspace: Workspace) {
         let token = UUID()
         posted[pane] = token
         let permission = self.permission ?? Task.detached { await Self.askPermission() }

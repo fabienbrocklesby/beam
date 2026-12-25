@@ -29,6 +29,12 @@ extension MainWindowController {
         }
     }
 
+    /// Takes back the notifications of agents that no longer need the user,
+    /// and of questions no longer asked.
+    func withdrawNotifications() {
+        notifier.withdraw { activity[$0]?.needsAttention == true || questions.shown?.pane == $0 }
+    }
+
     /// What names the agent in `pane`: "Claude", or "Codex, for Claude" for
     /// one that Claude asked, while Claude still runs. Nil when it runs none.
     func agentLabel(of pane: Pane) -> String? {
