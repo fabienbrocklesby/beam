@@ -7,10 +7,10 @@ import Foundation
 // `beam hook <agent>`, run by the hooks Beam gives the agents it starts (see
 // AgentHooks) with the hook's payload on stdin. Tells beamd, which runs the
 // pane's session and passes reports on to Beam, what the payload means for
-// the pane. Prints nothing and exits 0 whatever becomes of the report:
-// agents show a failing hook to the user, and Codex reads a Stop hook's
-// output as a decision. The agent carries on the same whether or not Beam
-// heard.
+// the pane. Prints nothing, but for the title Antigravity's title command
+// asks for, and exits 0 whatever becomes of the report: agents show a failing
+// hook to the user, and Codex reads a Stop hook's output as a decision. The
+// agent carries on the same whether or not Beam heard.
 //
 // `beam mcp`, Beam's MCP server on stdin and stdout, which lets the agent in
 // a pane ask another for help in a pane beside it (see DelegateTools).
@@ -30,6 +30,9 @@ func hook(_ agent: Agent) -> Never {
     if let report = AgentHook.report(from: payload, pane: Pane.ID(uuid: uuid), agent: agent, delegate: delegate) {
         // Fails only when beamd has gone, and the session with it.
         try? DaemonSocket.send(DaemonFrame(.report, encoding: report), to: socket)
+    }
+    if agent == .antigravity, let title = AgentHook.antigravityTitle(for: payload) {
+        FileHandle.standardOutput.write(Data(title.utf8))
     }
     exit(EXIT_SUCCESS)
 }

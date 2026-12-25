@@ -227,4 +227,27 @@ struct AntigravityHookTests {
             report(Self.title(#""agent_state":"idle""#))
                 == AgentReport(pane: pane, agent: .antigravity, event: .idle))
     }
+
+    // MARK: The window's title
+
+    private func title(_ payload: String) -> String? { AgentHook.antigravityTitle(for: Data(payload.utf8)) }
+
+    @Test func theTitleIsTheConversationsOwn() {
+        #expect(
+            title(Self.title(#""agent_state":"working","conversation_title":"Fix the parser""#)) == "Fix the parser")
+        #expect(title(Self.title(#""agent_state":"idle","conversation_title":" \nFix it\nnow""#)) == "Fix it")
+    }
+
+    /// Without one the shell's title would stay, which is the whole command
+    /// Beam typed.
+    @Test func aConversationWithoutATitleHasTheAgentsName() {
+        #expect(title(Self.title(#""agent_state":"idle""#)) == "Antigravity")
+        #expect(title(Self.title(#""agent_state":"idle","conversation_title":"""#)) == "Antigravity")
+    }
+
+    /// agy reads what a hook prints as its answer.
+    @Test func aHookPrintsNoTitle() {
+        #expect(title(Self.hook("Stop", #""conversation_title":"Fix the parser""#)) == nil)
+        #expect(title("not JSON") == nil)
+    }
 }

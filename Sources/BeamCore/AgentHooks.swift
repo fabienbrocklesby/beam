@@ -117,8 +117,8 @@ public struct AgentHooks: Equatable, Sendable {
 
     /// For `agy --settings`, which refuses hooks: its title command, run
     /// whenever the session's state changes, is the only sign a permission
-    /// prompt waits or that Esc ended a turn. The helper prints nothing, so
-    /// the title stays as it was. Matched to `AgentHook`'s title reading.
+    /// prompt waits or that Esc ended a turn. The helper prints the title.
+    /// Matched to `AgentHook`'s title reading.
     public static let antigravitySettings: String = {
         let command = handler(.antigravity).replacing("\"", with: #"\""#)
         return #"{"title":{"command":"\#(command)"}}"#

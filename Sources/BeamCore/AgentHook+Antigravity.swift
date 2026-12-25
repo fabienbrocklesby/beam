@@ -18,6 +18,7 @@ extension AgentHook {
         let transcriptPath: String?
         let agentState: String?
         let toolConfirmationPending: Bool?
+        let conversationTitle: String?
     }
 
     /// The part of a tool call that names files: `run_command`'s command
@@ -93,6 +94,19 @@ extension AgentHook {
         default:
             return nil
         }
+    }
+
+    /// The window title to answer agy's title command with: its
+    /// conversation's, or its name before there is one. Without an answer the
+    /// title stays the shell's, the whole command Beam typed. Nil for a
+    /// hook's payload, whose output agy reads as a decision.
+    public static func antigravityTitle(for data: Data) -> String? {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let payload = try? decoder.decode(AntigravityPayload.self, from: data), payload.hookEventName == nil,
+            payload.agentState != nil
+        else { return nil }
+        return payload.conversationTitle.flatMap(summary) ?? Agent.antigravity.name
     }
 
     /// The answer that ends the last turn in agy's `transcript`: the text of
