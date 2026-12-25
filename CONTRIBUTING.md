@@ -28,8 +28,15 @@ To run the iPhone app on your own phone, put your team in
 DEVELOPMENT_TEAM = <your team ID>
 ```
 
-It pairs with Beam on your Mac: turn on Beam > Remote Access, click Pair a
-Device, and scan the code with the iPhone's Camera.
+It pairs with Beam on your Mac. The menu item stays hidden until the iPhone app
+is out, so show it first, then open Beam again:
+
+```sh
+defaults write dev.beam.terminal ShowsRemoteAccess -bool YES
+```
+
+Turn on Beam > Remote Access, click Pair a Device, and scan the code with the
+iPhone's Camera.
 
 ## Structure
 

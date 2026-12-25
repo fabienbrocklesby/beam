@@ -39,8 +39,12 @@ enum MainMenu {
         app.addItem(
             withTitle: "Make Beam the Default App…", action: #selector(AppDelegate.makeDefaultApp(_:)),
             keyEquivalent: "")
-        app.addItem(
-            withTitle: "Remote Access…", action: #selector(AppDelegate.showRemoteAccess(_:)), keyEquivalent: "")
+        // Nothing to pair with until the iPhone app is out. CONTRIBUTING.md
+        // says how to show it.
+        if UserDefaults.standard.bool(forKey: "ShowsRemoteAccess") {
+            app.addItem(
+                withTitle: "Remote Access…", action: #selector(AppDelegate.showRemoteAccess(_:)), keyEquivalent: "")
+        }
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Beam", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(
