@@ -18,10 +18,16 @@ public final class DelegateTools {
         /// The longest a follow up may take to reach the delegate's hook.
         /// Under a second in every agent tried.
         public var paste: Duration
+        /// The longest a delegate may take to begin its turn before its
+        /// caller is told. A few seconds in every agent tried.
+        public var begin: Duration
 
-        public init(call: Duration = .seconds(170), paste: Duration = .seconds(10)) {
+        public init(
+            call: Duration = .seconds(170), paste: Duration = .seconds(10), begin: Duration = .seconds(30)
+        ) {
             self.call = call
             self.paste = paste
+            self.begin = begin
         }
     }
 
@@ -39,6 +45,9 @@ public final class DelegateTools {
         /// Its turn ended with this reply.
         case done(String?)
         case waiting(String)
+        /// It has said nothing of its turn: it may be asking the user
+        /// something first, such as whether to trust the folder.
+        case notBegun
         /// Still at it when the call ran out of time.
         case working
         /// Its turn stopped without an answer: the user interrupted it.
@@ -64,7 +73,7 @@ public final class DelegateTools {
     private let rulesFile: AgentRulesFile
     private let limits: Limits
     private let isInstalled: (Agent) -> Bool
-    /// The delegates the caller was last told wait on the user.
+    /// The delegates the caller was last told wait on the user, or may.
     private var knownWaiting: Set<Pane.ID> = []
 
     /// Tools for the agent in `pane`, whose beamd listens at `socket`.
@@ -381,14 +390,15 @@ public final class DelegateTools {
     // MARK: Waiting
 
     /// Where the delegate in `pane`, last at `state`, gets to next, from what
-    /// beamd passes on; where it stands once `deadline` passes. A prompt it
-    /// waits on already is one the caller knows of.
+    /// beamd passes on; where it stands once `deadline` passes, or sooner if
+    /// it does not begin. A prompt it waits on already is one the caller
+    /// knows of.
     private func follow(
         _ pane: Pane.ID, from state: AgentReport.Event?, on control: DaemonControl,
         before deadline: ContinuousClock.Instant
     ) async throws -> Outcome {
         var state = state
-        let outcome = try await control.next(before: deadline) { event -> Outcome? in
+        func outcome(after event: ControlEvent) -> Outcome? {
             switch event {
             case .report(let report) where report.pane == pane:
                 // As in AgentReports, idle ends only a turn still working:
@@ -407,8 +417,25 @@ public final class DelegateTools {
                 return nil
             }
         }
-        if outcome == nil, case .waiting(let message) = state { return .waiting(message) }
-        return outcome ?? .working
+        if !Self.hasBegun(state), !knownWaiting.contains(pane) {
+            let begun = try await control.next(before: min(deadline, .now + limits.begin)) { event -> Outcome?? in
+                if let outcome = outcome(after: event) { return .some(outcome) }
+                return Self.hasBegun(state) ? .some(nil) : nil
+            }
+            guard let begun else { return .notBegun }
+            if let begun { return begun }
+        }
+        if let outcome = try await control.next(before: deadline, outcome(after:)) { return outcome }
+        if case .waiting(let message) = state { return .waiting(message) }
+        return Self.hasBegun(state) ? .working : .notBegun
+    }
+
+    /// Whether an agent last at `state` has said anything of a turn.
+    private static func hasBegun(_ state: AgentReport.Event?) -> Bool {
+        switch state {
+        case .started, nil: false
+        case .working, .waiting, .done, .idle, .ended: true
+        }
     }
 
     /// Where `session` stands by what it last reported; nil while it works.
@@ -438,13 +465,20 @@ public final class DelegateTools {
 
     private func reply(_ outcome: Outcome, from session: ControlEvent.Session) -> MCPServer.Reply {
         let name = Self.name(of: session)
-        if case .waiting = outcome { knownWaiting.insert(session.pane) } else { knownWaiting.remove(session.pane) }
+        switch outcome {
+        case .waiting, .notBegun: knownWaiting.insert(session.pane)
+        case .done, .working, .stopped, .ended, .takenOver: knownWaiting.remove(session.pane)
+        }
         return switch outcome {
         case .done(let reply):
             MCPServer.Reply("\(name) answered:\n\n\(reply ?? "(nothing)")")
         case .waiting(let message):
             MCPServer.Reply(
                 "\(name) is waiting on the user: \(message). Tell the user, in one line, to answer it in its pane, then call wait again."
+            )
+        case .notBegun:
+            MCPServer.Reply(
+                "\(name) has not said it began: it may be asking the user something first, such as whether to trust the folder or Beam's hooks. Read its screen, tell the user, in one line, what it needs in its pane, then call wait again."
             )
         case .working:
             MCPServer.Reply("\(name) is still working. Call wait again with its session.")
@@ -464,6 +498,8 @@ public final class DelegateTools {
         switch outcome(of: session) {
         case .done: "answered"
         case .waiting(let message): "waiting on the user: \(message)"
+        case nil where !hasBegun(lastState(of: session)): "starting"
+        case .notBegun: "starting"
         case .working, nil: "working"
         case .stopped: "stopped without an answer"
         case .ended: "ended"

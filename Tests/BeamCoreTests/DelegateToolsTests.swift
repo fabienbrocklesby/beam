@@ -357,6 +357,46 @@ struct DelegateToolsTests {
         for _ in 1...2 { #expect(await tools.call("wait", session).text.contains("use Bash")) }
     }
 
+    /// An agent new to a folder asks whether to trust it before it reports
+    /// anything, and a Codex whose hooks are not trusted never reports.
+    @Test func aDelegateThatNeverBeginsSaysSoWellBeforeTheCallRunsOut() async throws {
+        let beamd = try beamd()
+        let pane = Pane.ID()
+        let session: [String: JSONValue] = ["session": .string(pane.description)]
+        beamd.sessions.append(delegate(pane))
+        beamd.report(.started(session: nil), from: pane)
+        let tools = tools(beamd, limits: DelegateTools.Limits(begin: .milliseconds(100)))
+        let started = ContinuousClock.now
+        let reply = await tools.call("wait", session)
+        #expect(!reply.isError)
+        #expect(reply.text.contains("Read its screen"))
+        #expect(ContinuousClock.now - started < .seconds(20))
+        // Told once, the caller waits for the user to answer it.
+        beamd.onRequest = { [unowned beamd] request, _ in
+            guard request == .list, beamd.count(.list) == 4 else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                beamd.report(.working, from: pane)
+                beamd.report(.done(message: "Done."), from: pane, reply: "All green.")
+            }
+        }
+        #expect(await tools.call("wait", session).text.contains("All green."))
+    }
+
+    @Test func aDelegateThatBeginsInTimeIsWaitedOnToTheEnd() async throws {
+        let beamd = try beamd()
+        beamd.onListed = { [unowned beamd] pane in
+            beamd.report(.working, from: pane)
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                beamd.report(.done(message: "Done."), from: pane, reply: "All green.")
+            }
+        }
+        let reply = await tools(beamd, limits: DelegateTools.Limits(begin: .seconds(1))).call(
+            "ask", ["agent": "codex", "prompt": "Run the tests."])
+        #expect(reply.text.contains("All green."))
+    }
+
     @Test func aDelegateThatEndsWhileWaitedOnSaysSo() async throws {
         let beamd = try beamd()
         let pane = Pane.ID()
