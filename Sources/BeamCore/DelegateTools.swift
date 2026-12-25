@@ -234,6 +234,9 @@ public struct DelegateTools {
         }
         let link = try await connect(before: deadline)
         defer { link.control.close() }
+        guard rules.depth > 0, rules.open > 0 else {
+            throw Refusal("The user's rules let no agent ask another: do the work yourself.")
+        }
         let depth = (link.me.delegation?.depth ?? 0) + 1
         guard depth <= rules.depth else {
             throw Refusal(
@@ -243,7 +246,7 @@ public struct DelegateTools {
         let open = link.sessions.count { $0.delegation != nil }
         guard open < rules.open else {
             throw Refusal(
-                "\(open) delegates are open in Beam, the most the user's rules allow: close one you are done with first."
+                "Beam has as many delegates open as the user's rules allow, \(open): close one you are done with first."
             )
         }
         let pane = Pane.ID()

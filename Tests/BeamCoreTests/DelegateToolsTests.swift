@@ -186,6 +186,16 @@ struct DelegateToolsTests {
         #expect(creates(beamd).isEmpty)
     }
 
+    /// Not told it is a delegate, nor to close one of none.
+    @Test(arguments: ["depth", "open"])
+    func rulesThatAllowNoDelegatesSaySo(_ limit: String) async throws {
+        let beamd = try beamd(rules: "---\n\(limit): 0\nconfirm: never\n---\n")
+        let reply = await tools(beamd).call("ask", ["agent": "codex", "prompt": "Review the diff."])
+        #expect(reply.isError)
+        #expect(reply.text == "The user's rules let no agent ask another: do the work yourself.")
+        #expect(creates(beamd).isEmpty)
+    }
+
     @Test func anEmptyOrHugePromptIsRefused() async throws {
         let beamd = try beamd()
         let tools = tools(beamd)
