@@ -119,12 +119,13 @@ agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS"
 - An agent new to a folder may first ask whether to trust it, and Codex asks
   once to trust Beam's hooks (press `t` in `/hooks`). Until you answer, the
   delegate reports nothing. Its caller is told after half a minute.
-- Saying no to a permission in a delegate's pane can leave its caller waiting:
-  not every agent reports it. Type what it should do instead, which takes the
-  delegate over, or close the pane.
+- Say no to a permission in a Claude Code delegate's pane and its caller goes on
+  waiting: Claude Code does not report a no. Type what it should do instead, and
+  that answer goes back to the caller, or close the pane.
 - Claude Code moves a call that lasts over two minutes to the background, and
   picks up the answer when it comes.
-- A prompt or brief can be 64KB at most. Point to a file for more.
+- A prompt or brief can be 64KB at most, and an answer is cut at 32KB. Use a file
+  for more.
 - After the Mac restarts, a delegate's pane resumes its conversation as an
   ordinary pane: who it worked for is not kept.
 - Gemini and Kimi cannot ask or be asked yet.
