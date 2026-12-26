@@ -7,8 +7,9 @@ import Foundation
 ///
 /// Each call opens a control connection of its own, and all that outlasts it
 /// is what the caller has been told: beamd knows every session, who asked for
-/// it and how it stands, so an agent that restarts orphans nothing. Every tool acts only on delegates the
-/// calling pane asked for, never on the user's other panes.
+/// it and how it stands, so an agent that restarts orphans nothing. Every
+/// tool acts only on delegates the calling pane asked for, never on the
+/// user's other panes.
 @MainActor
 public final class DelegateTools {
     public struct Limits: Sendable {
@@ -62,7 +63,7 @@ public final class DelegateTools {
     static let defaultRows = 60
     static let mostRows = 1000
     /// What every tool needs of beamd beyond the first requests.
-    static let needed: Set<ControlRequest.Feature> = [.watch, .delegation, .paste, .screen, .confirm]
+    private static let needed: Set<ControlRequest.Feature> = [.watch, .delegation, .paste, .screen, .confirm]
     /// The size a delegate starts at when its caller's is not known. Beam
     /// gives it its pane's soon after.
     static let fallbackSize = WindowSize(columns: 80, rows: 24, width: 800, height: 480)
@@ -103,6 +104,15 @@ public final class DelegateTools {
         ) { agent in
             agent.location(onPath: path, isExecutable: FileManager.default.isExecutableFile(atPath:)) != nil
         }
+    }
+
+    /// Whether a beamd that says it `supports` these can run the tools.
+    ///
+    /// Beam asks before it gives an agent the tools. One from before 0.3.0
+    /// keeps a single control connection, so a tool that connected only to
+    /// learn it is too old would hang up on Beam.
+    public static func canRun(on supports: Set<ControlRequest.Feature>?) -> Bool {
+        needed.isSubset(of: supports ?? [])
     }
 
     /// Runs the tool `name` on `arguments`.
@@ -546,7 +556,7 @@ public final class DelegateTools {
         guard let (_, supports) = try await control.next(before: deadline, Self.answer) else {
             throw Refusal("Beam's sessions did not answer.")
         }
-        guard Self.needed.isSubset(of: supports ?? []) else {
+        guard Self.canRun(on: supports) else {
             control.close()
             throw Refusal(
                 "Beam's sessions run on a Beam too old to start agents for agents. Ask the user to quit Beam, ending its sessions, and open it again."

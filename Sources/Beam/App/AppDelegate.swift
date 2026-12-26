@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installedAgents.start { [updates] in updates.start() }
         StateSaver.load(.standard) { [self] store, loaded in
             guard let daemon = DaemonClient(bundle: .main) else {
-                openWindow(store, sessions: [], stateLoaded: loaded)
+                openWindow(store, sessions: [], stateLoaded: loaded, runsDelegates: false)
                 return
             }
             self.daemon = daemon
@@ -73,7 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             self.restoring = nil
-            openWindow(restoring.store, sessions: sessions, stateLoaded: restoring.loaded)
+            openWindow(
+                restoring.store, sessions: sessions, stateLoaded: restoring.loaded,
+                runsDelegates: DelegateTools.canRun(on: supports))
             // With a window to ask in.
             if supports?.contains(.confirm) == true { daemon?.send(.confirms) }
         case .report(let report):
@@ -108,19 +110,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.restoring = nil
         daemon = nil
-        openWindow(restoring.store, sessions: [], stateLoaded: restoring.loaded)
+        openWindow(restoring.store, sessions: [], stateLoaded: restoring.loaded, runsDelegates: false)
     }
 
     /// Rebuilds the saved workspaces: panes with a live session attach to it,
     /// delegates started while Beam was not running get panes, what agents
     /// reported meanwhile shows in the sidebar, and sessions no pane wants
     /// are ended.
-    private func openWindow(_ store: WorkspaceStore, sessions: [ControlEvent.Session], stateLoaded: Bool) {
+    private func openWindow(
+        _ store: WorkspaceStore, sessions: [ControlEvent.Session], stateLoaded: Bool, runsDelegates: Bool
+    ) {
         let restore = SessionRestore(sessions: sessions)
         let controller = MainWindowController(
             ghostty: ghostty, store: store, saver: saver, installedAgents: installedAgents, updates: updates,
             updatesMenu: agentsMenu.makeMenu(pullDown: true), hooks: daemon == nil ? nil : agentHooks(), daemon: daemon,
-            restore: restore, notifier: notifier)
+            runsDelegates: runsDelegates, restore: restore, notifier: notifier)
         windowController = controller
         controller.showDelegates(among: sessions)
         for report in restore.reports { controller.handle(report, notifies: false) }

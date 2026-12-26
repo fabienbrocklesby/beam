@@ -13,6 +13,10 @@ Agents > Let Agents Ask Each Other. It is off until you do, and it reaches the
 panes you open from then on: an agent already running keeps what it started
 with.
 
+If you have just updated from a Beam before 0.3.0, sessions still running from
+it cannot do this, and Beam tells you so. Choose Beam > Quit and End Sessions
+when you are ready to end them, then open Beam again.
+
 Then ask in your own words:
 
 > Have Codex review this diff before you commit it.

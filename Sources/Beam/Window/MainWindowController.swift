@@ -24,6 +24,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let agentHooks: AgentHooks?
     /// Runs every pane's session; nil when panes run their shell themselves.
     let daemon: DaemonClient?
+    /// Whether `daemon` can start the agents that agents ask for: one left
+    /// running by an older Beam cannot.
+    let runsDelegates: Bool
     /// Which panes attach to a session that runs already: one that outlived
     /// the last Beam, or an agent's delegate.
     var restore: SessionRestore
@@ -62,8 +65,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     /// Opens the window on `store`, which has a workspace selected.
     init(
         ghostty: GhosttyApp, store restored: WorkspaceStore, saver: StateSaver, installedAgents: InstalledAgents,
-        updates: AgentUpdates, updatesMenu: NSMenu, hooks: AgentHooks?, daemon: DaemonClient?, restore: SessionRestore,
-        notifier: AgentNotifier
+        updates: AgentUpdates, updatesMenu: NSMenu, hooks: AgentHooks?, daemon: DaemonClient?, runsDelegates: Bool,
+        restore: SessionRestore, notifier: AgentNotifier
     ) {
         self.ghostty = ghostty
         self.saver = saver
@@ -71,6 +74,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         self.updates = updates
         agentHooks = hooks
         self.daemon = daemon
+        self.runsDelegates = runsDelegates
         self.restore = restore
         self.notifier = notifier
         style = ghostty.splitStyle
@@ -327,7 +331,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // One value for the command and the environment: the command names
         // variables that must be set in the shell it is typed into.
         var hooks = agentHooks
-        hooks?.delegates = store.agentsAskEachOther
+        hooks?.delegates = store.agentsAskEachOther && runsDelegates
         // Typed into the user's own shell rather than run in its place, so the
         // command sees the PATH and variables their rc files set up, which
         // Beam's own environment lacks when it starts from Finder, and the

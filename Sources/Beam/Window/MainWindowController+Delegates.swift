@@ -9,6 +9,12 @@ extension MainWindowController {
     /// with, so this reaches the panes opened from now on.
     @objc func toggleAgentsAskEachOther(_ sender: Any?) {
         update { $0.agentsAskEachOther.toggle() }
+        guard store.agentsAskEachOther, daemon != nil, !runsDelegates, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Agents can ask each other once Beam's sessions restart."
+        alert.informativeText =
+            "The sessions running now were started by an older Beam. When you are ready to end them, choose Beam > Quit and End Sessions, then open Beam again."
+        alert.beginSheetModal(for: window)
     }
 
     /// Agents > Edit Agent Rules…: opens the rules in the user's editor,

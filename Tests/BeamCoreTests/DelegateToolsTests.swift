@@ -159,6 +159,14 @@ struct DelegateToolsTests {
         #expect(beamd.requests == [.list])
     }
 
+    // Beam gives its agents the tools by this: one that only connected to an
+    // older beamd, to learn its age, would cost Beam its own connection.
+    @Test func onlyABeamdThatTakesAllTheToolsSendRunsThem() {
+        #expect(DelegateTools.canRun(on: [.watch, .create, .delegation, .paste, .screen, .confirm]))
+        #expect(!DelegateTools.canRun(on: [.watch, .create, .claim, .colors, .view]))
+        #expect(!DelegateTools.canRun(on: nil))
+    }
+
     @Test func theRulesAndWhatIsInstalledDecideWhoCanBeAsked() async throws {
         let beamd = try beamd(rules: "---\nagents: codex, antigravity, gemini\nconfirm: never\n---\n")
         let tools = tools(beamd, missing: [.antigravity])
