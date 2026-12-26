@@ -162,9 +162,6 @@ state of every pane while Beam is not running.
   restart, panes reopen in their folders and agents resume their conversations.
 - Shell integration (working directory, prompt marks, titles) covers zsh. bash
   and fish work, without it.
-- A pane restored while a full-screen program runs gets that screen back, but
-  not the shell output from before it. Claude Code runs full screen, so after a
-  restore the output from before `claude` started is gone once it quits.
 - The Agents menu updates Homebrew, mise, npm, uv and Claude Code's own
   installer. Other installs (pnpm, bun, other Homebrew taps) show their version
   without an update.
