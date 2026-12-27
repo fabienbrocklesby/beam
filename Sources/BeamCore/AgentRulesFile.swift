@@ -53,11 +53,27 @@ public struct AgentRulesFile: Sendable {
 
         ## Who is good at what
 
-        | Agent | Ask it for | Model and effort |
+        | Agent | Ask it for |
+        |---|---|
+        | Claude | planning and design, changes across many files, UI and copy, long tool heavy work, docs |
+        | Codex | precise work from a clear spec, hard bugs, maths and algorithms, an adversarial review of a plan or diff, long unattended runs |
+        | Antigravity | very large inputs (a whole repo, long logs), images, PDFs and video, research with Google search |
+
+        ## Which model and effort
+
+        Pick both for the task, for an ask and for a handoff. Leave one out to
+        use the user's own default.
+
+        | The task | Effort | Model |
         |---|---|---|
-        | Claude | planning and design, changes across many files, UI and copy, long tool heavy work, docs | its default, high |
-        | Codex | precise work from a clear spec, hard bugs, maths and algorithms, an adversarial review of a plan or diff, long unattended runs | its default, high |
-        | Antigravity | very large inputs (a whole repo, long logs), images, PDFs and video, research with Google search | its default |
+        | A quick fact, a search, a summary, a mechanical edit | low | a smaller, faster one |
+        | Everyday work from a clear brief | medium or high | the default |
+        | A hard bug, a design, an adversarial review | xhigh | the most capable |
+        | Only what xhigh has already failed at | max (not Antigravity) | the most capable |
+
+        Names: Claude takes haiku, sonnet, opus or fable. `agy models` lists
+        Antigravity's: leave off the effort a name ends in. Codex lists its own
+        under /model. If unsure of a name, leave it out.
 
         ## When to ask
 
@@ -74,7 +90,8 @@ public struct AgentRulesFile: Sendable {
           conversation.
         - For a review, tell it not to edit files. One agent writes in a folder at
           a time.
-        - Tell the user in one line that you asked, whom, and why.
+        - Tell the user in one line that you asked, whom, why, and any model or
+          effort you picked.
 
         ## When to hand off
 

@@ -15,6 +15,16 @@ extension DelegateTools {
     public static let tools: [MCPServer.Tool] = {
         let askable = JSONValue.array(Agent.allCases.filter { $0.launchCommand() != nil }.map { .string($0.rawValue) })
         let session: JSONValue = ["type": "string", "description": "The delegate's session, as ask gave it."]
+        let model: JSONValue = [
+            "type": "string",
+            "description":
+                "For a new agent, when the task or the user's rules call for another than the user's default.",
+        ]
+        let effort: JSONValue = [
+            "type": "string",
+            "description":
+                "For a new agent, by how hard the task is: low, medium, high or xhigh; claude and codex also max. The user's default unless set.",
+        ]
         return [
             MCPServer.Tool(
                 name: "agents",
@@ -31,8 +41,8 @@ extension DelegateTools {
                         "agent": ["type": "string", "enum": askable, "description": "The agent to start."],
                         "session": ["type": "string", "description": "A delegate you asked before, for a follow up."],
                         "prompt": ["type": "string", "description": "What to ask, and what to send back."],
-                        "model": ["type": "string"],
-                        "effort": ["type": "string"],
+                        "model": model,
+                        "effort": effort,
                         "wait": ["type": "boolean", "description": "Wait for the answer. True unless set."],
                     ],
                     "required": ["prompt"],
@@ -73,8 +83,8 @@ extension DelegateTools {
                     "properties": [
                         "agent": ["type": "string", "enum": askable],
                         "brief": ["type": "string"],
-                        "model": ["type": "string"],
-                        "effort": ["type": "string"],
+                        "model": model,
+                        "effort": effort,
                     ],
                     "required": ["agent", "brief"],
                 ]),

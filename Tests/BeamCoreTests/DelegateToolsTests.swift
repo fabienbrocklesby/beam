@@ -93,6 +93,63 @@ struct DelegateToolsTests {
         )
     }
 
+    @Test func theCallerPicksTheModelAndEffortOfAnAskAndAHandoff() async throws {
+        let beamd = try beamd()
+        let tools = tools(beamd)
+        _ = await tools.call(
+            "ask", ["agent": "antigravity", "prompt": "Read it.", "model": "gemini-4", "effort": "low", "wait": false])
+        _ = await tools.call(
+            "handoff", ["agent": "claude", "brief": "Finish it.", "model": "opus", "effort": " XHigh "])
+        let inputs = creates(beamd).map(\.initialInput)
+        #expect(inputs.count == 2)
+        #expect(inputs.first??.contains(" --model gemini-4 --effort low -i ") == true)
+        #expect(inputs.last??.contains(" --model opus --effort xhigh ") == true)
+    }
+
+    // Claude Code and Antigravity start on the user's default when they do not
+    // know an effort, so nothing would tell the caller it was not used.
+    @Test func anEffortTheAgentDoesNotHaveIsRefusedWithThoseItHas() async throws {
+        let beamd = try beamd()
+        for (agent, effort) in [("claude", "ultra"), ("codex", "very high"), ("antigravity", "max")] {
+            let reply = await tools(beamd).call(
+                "ask", ["agent": .string(agent), "prompt": "Plan it.", "effort": .string(effort)])
+            #expect(reply.isError, "\(agent)")
+            #expect(reply.text.contains("low, medium, high, xhigh"), "\(agent)")
+        }
+        #expect(creates(beamd).isEmpty)
+    }
+
+    // Some clients fill in every option they know of.
+    @Test func anEmptyModelOrEffortIsNone() async throws {
+        let beamd = try beamd()
+        for empty: JSONValue in ["", " ", .null] {
+            _ = await tools(beamd).call(
+                "ask", ["agent": "antigravity", "prompt": "Go.", "model": empty, "effort": empty, "wait": false])
+        }
+        let plain = #"agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS" -i "$BEAM_PROMPT""# + "\r"
+        #expect(creates(beamd).map(\.initialInput) == [plain, plain, plain])
+
+        let pane = Pane.ID()
+        beamd.sessions.append(delegate(pane))
+        let reply = await tools(beamd).call(
+            "ask", ["session": .string(pane.description), "prompt": "Go on.", "model": .null, "effort": ""])
+        #expect(!reply.text.contains("keeps the model"))
+    }
+
+    // A follow up goes to a session already running on its own.
+    @Test func aFollowUpRefusesAModelOrEffort() async throws {
+        let beamd = try beamd()
+        let pane = Pane.ID()
+        beamd.sessions.append(delegate(pane))
+        for key in ["model", "effort"] {
+            let reply = await tools(beamd).call(
+                "ask", ["session": .string(pane.description), "prompt": "Go on.", key: "high"])
+            #expect(reply.isError)
+            #expect(reply.text.contains("new"))
+        }
+        #expect(beamd.requests.isEmpty)
+    }
+
     // So its conversation is known before any hook reports it.
     @Test func claudeStartsOnAConversationBeamPicked() async throws {
         let beamd = try beamd()

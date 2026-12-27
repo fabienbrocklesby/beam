@@ -69,8 +69,10 @@ confirm: always                      # ask the user first: always, first (per wo
 - `depth: 1` stops delegates asking anyone themselves.
 - A line Beam cannot read keeps its default, so a typo never lifts a limit.
 
-The rest of the file is for the agents: who is good at what, when to ask, how to
-write a brief. Agents read it each time they think about asking, so an edit
+The rest of the file is for the agents: who is good at what, which model and
+effort suit a task, when to ask, how to write a brief. The agent that asks, or
+hands over, picks the model and effort by it, and what it leaves out is your own
+default. Name a model there to have it used. Agents read it each time they think about asking, so an edit
 counts from the next ask, in panes already open too. Beam gives it to them as it
 is, and enforces none of it.
 
@@ -132,6 +134,9 @@ agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS"
   that answer goes back to the caller, or close the pane.
 - Claude Code moves a call that lasts over two minutes to the background, and
   picks up the answer when it comes.
+- Beam refuses an effort an agent does not have, but cannot check a model's
+  name. Antigravity starts on your default when it does not know one, and says
+  so in its pane.
 - A prompt or brief can be 64KB at most, and an answer is cut at 32KB. Use a file
   for more.
 - After the Mac restarts, a delegate's pane resumes its conversation as an

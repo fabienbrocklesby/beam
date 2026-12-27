@@ -178,17 +178,21 @@ public final class DelegateTools {
         let prompt = try Self.text(arguments["prompt"], called: "prompt")
         let wait = arguments["wait"]?.bool ?? true
         if let session = arguments["session"] {
+            guard Self.option(arguments["model"]) == nil, Self.option(arguments["effort"]) == nil else {
+                throw Refusal(
+                    "A follow up keeps the model and effort it was started with: ask a new one to change them.")
+            }
             return try await followUp(try Self.pane(session), prompt: prompt, wait: wait)
         }
         return try await start(
-            .ask, agent: arguments["agent"], prompt: prompt, model: arguments["model"]?.string,
-            effort: arguments["effort"]?.string, wait: wait)
+            .ask, agent: arguments["agent"], prompt: prompt, model: Self.option(arguments["model"]),
+            effort: Self.option(arguments["effort"]), wait: wait)
     }
 
     private func handoff(_ arguments: [String: JSONValue]) async throws -> MCPServer.Reply {
         try await start(
             .handoff, agent: arguments["agent"], prompt: try Self.text(arguments["brief"], called: "brief"),
-            model: arguments["model"]?.string, effort: arguments["effort"]?.string, wait: false)
+            model: Self.option(arguments["model"]), effort: Self.option(arguments["effort"]), wait: false)
     }
 
     private func wait(_ arguments: [String: JSONValue]) async throws -> MCPServer.Reply {
@@ -248,6 +252,7 @@ public final class DelegateTools {
         let deadline = ContinuousClock.now + limits.call
         let rules = AgentRules(parsing: rulesFile.text() ?? "")
         let agent = try askable(named, rules: rules)
+        let effort = try Self.effort(effort, for: agent)
         // Claude alone takes a new conversation's ID, so its conversation is
         // known before any hook reports it.
         let conversation = agent == .claude ? UUID().uuidString.lowercased() : nil
@@ -595,6 +600,25 @@ public final class DelegateTools {
             throw Refusal("The \(name) is over 64KB: put the detail in a file, and point to it.")
         }
         return text
+    }
+
+    /// The text of an option, nil when it is empty: some clients fill in
+    /// every one they know of.
+    private static func option(_ value: JSONValue?) -> String? {
+        let text = value?.string?.trimmingCharacters(in: .whitespaces) ?? ""
+        return text.isEmpty ? nil : text
+    }
+
+    /// `named` as `agent` takes it. One it does not know is refused here:
+    /// Claude Code and Antigravity would start on the user's default instead,
+    /// and the caller would not hear of it.
+    private static func effort(_ named: String?, for agent: Agent) throws -> String? {
+        guard let effort = named?.lowercased() else { return nil }
+        guard agent.efforts.contains(effort) else {
+            throw Refusal(
+                "\(agent.name) has no \(effort) effort: use \(agent.efforts.joined(separator: ", ")), or leave it out.")
+        }
+        return effort
     }
 
     private static func pane(_ value: JSONValue?) throws -> Pane.ID {

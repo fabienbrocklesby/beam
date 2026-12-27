@@ -42,6 +42,18 @@ extension Agent {
         }
     }
 
+    /// The efforts the agent can be started at, least first; a model may take
+    /// fewer. Empty for the agents that cannot be asked.
+    public var efforts: [String] {
+        let shared = ["low", "medium", "high", "xhigh"]
+        return switch self {
+        case .claude: shared + ["max"]
+        case .codex: shared + ["max", "ultra"]
+        case .antigravity: shared
+        case .gemini, .kimi: []
+        }
+    }
+
     /// The variable a delegate's session holds its first prompt in.
     public static let promptVariable = "BEAM_PROMPT"
 
