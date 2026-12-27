@@ -81,6 +81,10 @@ settings for that agent. Beam never adds an option that skips permissions, so a
 delegate asks you for whatever it would have asked you for anyway. If you have
 set an agent to skip permissions everywhere, it skips them as a delegate too.
 
+The one question Beam answers for you is Antigravity's, whether to trust the
+folder: a delegate starts where its caller already works, so Beam trusts that
+folder for that session. Nothing is saved in Antigravity's settings.
+
 It works in the same folder as its caller, on the same files. The default rules
 tell agents that only one writes at a time, but nothing enforces that. Each
 delegate is a whole second agent, and counts against that agent's own plan or
@@ -120,9 +124,9 @@ agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS"
 
 - An agent that asks before it uses a tool asks before it uses Beam's too, the
   first time. In Claude Code, "don't ask again" settles it for that folder.
-- An agent new to a folder may first ask whether to trust it, and Codex asks
-  once to trust Beam's hooks (press `t` in `/hooks`). Until you answer, the
-  delegate reports nothing. Its caller is told after half a minute.
+- Claude Code or Codex, new to a folder, may first ask whether to trust it, and
+  Codex asks once to trust Beam's hooks (press `t` in `/hooks`). Until you
+  answer, the delegate reports nothing. Its caller is told after half a minute.
 - Say no to a permission in a Claude Code delegate's pane and its caller goes on
   waiting: Claude Code does not report a no. Type what it should do instead, and
   that answer goes back to the caller, or close the pane.

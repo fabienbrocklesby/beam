@@ -119,8 +119,20 @@ public struct AgentHooks: Equatable, Sendable {
     /// whenever the session's state changes, is the only sign a permission
     /// prompt waits or that Esc ended a turn. The helper prints the title.
     /// Matched to `AgentHook`'s title reading.
-    public static let antigravitySettings: String = {
-        let command = handler(.antigravity).replacing("\"", with: #"\""#)
-        return #"{"title":{"command":"\#(command)"}}"#
-    }()
+    public static let antigravitySettings = "{\(antigravityTitle)}"
+
+    /// The same for a delegate, which also trusts `folder`, where its caller
+    /// already works, so agy does not stop to ask. For its session alone: agy
+    /// saves nothing it is given this way, and takes this list in place of
+    /// the user's. It matches a folder by the exact path its shell has for
+    /// it, which may go through a link, so both forms are given.
+    public static func antigravitySettings(trusting folder: String) -> String {
+        let resolved = realpath(folder, nil)
+        defer { free(resolved) }
+        let real = resolved.map { String(cString: $0) } ?? folder
+        let paths = (real == folder ? [folder] : [folder, real]).map(quoted).joined(separator: ",")
+        return #"{\#(antigravityTitle),"trustedWorkspaces":[\#(paths)]}"#
+    }
+
+    private static let antigravityTitle = #""title":{"command":\#(quoted(handler(.antigravity)))}"#
 }

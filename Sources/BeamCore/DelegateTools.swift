@@ -281,11 +281,14 @@ public final class DelegateTools {
                     asker: link.me.reports.last?.agent ?? link.me.agent, folder: folder, prompt: prompt,
                     firstInWorkspace: rules.confirm == .first), on: link.control, before: deadline)
         }
+        var environment = [
+            "BEAM_PANE_ID=\(pane)", "\(Agent.promptVariable)=\(prompt)", "BEAM_DELEGATION=\(kind.rawValue)",
+        ]
+        if agent == .antigravity {
+            environment.append("BEAM_AGY_SETTINGS=\(AgentHooks.antigravitySettings(trusting: folder))")
+        }
         let create = ControlRequest.Create(
-            pane: pane, folder: folder,
-            environment: [
-                "BEAM_PANE_ID=\(pane)", "\(Agent.promptVariable)=\(prompt)", "BEAM_DELEGATION=\(kind.rawValue)",
-            ],
+            pane: pane, folder: folder, environment: environment,
             size: link.me.size ?? Self.fallbackSize, initialInput: hooks.typed(command) + "\r", agent: agent,
             delegation: delegation)
         try link.control.send(.create(create))

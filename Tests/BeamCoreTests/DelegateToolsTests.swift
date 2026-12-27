@@ -306,6 +306,19 @@ struct DelegateToolsTests {
                 == #"agy --add-dir "$BEAM_AGY_DIR" --settings "$BEAM_AGY_SETTINGS" -i "$BEAM_PROMPT""# + "\r")
     }
 
+    // The caller works in the folder already, so its delegate does not ask
+    // the user whether to trust it. The other agents have no such setting.
+    @Test func anAntigravityDelegateIsStartedTrustingItsCallersFolder() async throws {
+        let beamd = try beamd()
+        for agent in ["antigravity", "codex"] {
+            _ = await tools(beamd).call("ask", ["agent": .string(agent), "prompt": "Read the log.", "wait": false])
+        }
+        let settings = creates(beamd).map { create in
+            create.environment.filter { $0.hasPrefix("BEAM_AGY_SETTINGS=") }
+        }
+        #expect(settings == [["BEAM_AGY_SETTINGS=" + AgentHooks.antigravitySettings(trusting: folder)], []])
+    }
+
     @Test func aTurnInterruptedWhileWaitedOnStopped() async throws {
         let beamd = try beamd()
         let pane = Pane.ID()

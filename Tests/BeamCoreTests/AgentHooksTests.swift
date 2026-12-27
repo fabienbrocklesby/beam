@@ -122,6 +122,28 @@ struct AgentHooksTests {
         #expect(settings == ["title": ["command": #""$BEAM_CLI" hook antigravity"#]])
     }
 
+    // agy matches a folder by the path its shell has for it, which may go
+    // through a link or not. A parent does not count.
+    @Test func antigravitySettingsForADelegateTrustItsFolderByEitherPath() throws {
+        let made = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let folder = made.appending(path: #"a "quoted" folder"#)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: made) }
+        let link = made.appending(path: "link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+        let real = try #require(try folder.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath)
+
+        for (path, trusted) in [(real, [real]), (link.path, [link.path, real])] {
+            let settings = try JSONDecoder().decode(
+                JSONValue.self, from: Data(AgentHooks.antigravitySettings(trusting: path).utf8))
+            let expected: JSONValue = [
+                "title": ["command": #""$BEAM_CLI" hook antigravity"#],
+                "trustedWorkspaces": .array(trusted.map(JSONValue.string)),
+            ]
+            #expect(settings == expected)
+        }
+    }
+
     /// agy loads the hooks in the `.agents` folder of each folder added with
     /// `--add-dir`, for that session alone: exactly the events `AgentHook`
     /// reads from it, tool events under a matcher.
